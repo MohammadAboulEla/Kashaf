@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Kashaf.Services;
 using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
 
 namespace Kashaf.Views;
 
@@ -19,8 +21,7 @@ public partial class SelectionOverlayWindow : Window
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
 
-    private static readonly TimeSpan InitialDelayInterval = TimeSpan.FromMilliseconds(80);
-    private static readonly TimeSpan ActivePollInterval = TimeSpan.FromMilliseconds(16);
+    private static readonly TimeSpan ActivePollInterval = TimeSpan.FromMilliseconds(8);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -39,6 +40,7 @@ public partial class SelectionOverlayWindow : Window
     private readonly DispatcherTimer _pollTimer;
     private Drawing.Point _startPoint;
     private int _minDragDistance = 15;
+    private bool _overlayPositioned;
 
     public bool IsExcludedFromCapture { get; private set; }
     public Func<bool>? ValidateCapture { get; set; }
@@ -67,23 +69,23 @@ public partial class SelectionOverlayWindow : Window
     {
         _startPoint = startPoint;
         _minDragDistance = minDragDistance;
-        _pollTimer.Interval = InitialDelayInterval;
+        _overlayPositioned = false;
+        SelectionBox.Visibility = Visibility.Collapsed;
+        _pollTimer.Interval = ActivePollInterval;
         _pollTimer.Start();
     }
 
     public void StopTracking()
     {
         _pollTimer.Stop();
-        Opacity = 0;
+        _overlayPositioned = false;
+        SelectionBox.Visibility = Visibility.Collapsed;
         if (IsVisible)
             Hide();
     }
 
     private void OnPollTick(object? sender, EventArgs e)
     {
-        if (_pollTimer.Interval != ActivePollInterval)
-            _pollTimer.Interval = ActivePollInterval;
-
         if (ValidateCapture is not null && !ValidateCapture())
         {
             StopTracking();
@@ -96,46 +98,48 @@ public partial class SelectionOverlayWindow : Window
 
         if (Math.Sqrt((double)dx * dx + (double)dy * dy) < _minDragDistance)
         {
-            if (IsVisible)
-            {
-                Opacity = 0;
-                Hide();
-            }
+            SelectionBox.Visibility = Visibility.Collapsed;
             return;
         }
 
-        var rect = ScreenCaptureService.ComputeCaptureRect(_startPoint, current);
-        if (rect.Width <= 0 || rect.Height <= 0)
+        var vs = Forms.SystemInformation.VirtualScreen;
+        var left = Math.Max(vs.Left, Math.Min(_startPoint.X, current.X));
+        var top = Math.Max(vs.Top, Math.Min(_startPoint.Y, current.Y));
+        var right = Math.Min(vs.Right, Math.Max(_startPoint.X, current.X));
+        var bottom = Math.Min(vs.Bottom, Math.Max(_startPoint.Y, current.Y));
+
+        if (right <= left && bottom <= top)
             return;
 
-        var revealedNow = false;
         if (!IsVisible)
-        {
-            Opacity = 0;
             Show();
-            revealedNow = true;
-        }
 
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd != IntPtr.Zero)
+        if (!_overlayPositioned)
         {
-            SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                rect.Left,
-                rect.Top,
-                rect.Width,
-                rect.Height,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        }
-
-        if (revealedNow)
-        {
-            Dispatcher.BeginInvoke(() =>
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
             {
-                if (_pollTimer.IsEnabled)
-                    Opacity = 1;
-            }, DispatcherPriority.Render);
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    vs.Left,
+                    vs.Top,
+                    vs.Width,
+                    vs.Height,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                _overlayPositioned = true;
+            }
         }
+
+        var topLeft = PointFromScreen(new System.Windows.Point(left, top));
+        var bottomRight = PointFromScreen(new System.Windows.Point(right, bottom));
+
+        Canvas.SetLeft(SelectionBox, topLeft.X);
+        Canvas.SetTop(SelectionBox, topLeft.Y);
+        SelectionBox.Width = Math.Max(2, bottomRight.X - topLeft.X);
+        SelectionBox.Height = Math.Max(2, bottomRight.Y - topLeft.Y);
+
+        if (SelectionBox.Visibility != Visibility.Visible)
+            SelectionBox.Visibility = Visibility.Visible;
     }
 }

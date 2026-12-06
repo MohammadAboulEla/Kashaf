@@ -7,13 +7,15 @@
         Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="False"
-        ResizeMode="NoResize"
-        MinWidth="1"
-        MinHeight="1">
-    <Border x:Name="SelectionBox"
-            IsHitTestVisible="False"
-            Background="#280078D4"
-            BorderBrush="#FF0078D4"
-            BorderThickness="1.5"
-            CornerRadius="3" />
+        ResizeMode="NoResize">
+    <Canvas x:Name="OverlayCanvas"
+            IsHitTestVisible="False">
+        <Border x:Name="SelectionBox"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                Background="#280078D4"
+                BorderBrush="#FF0078D4"
+                BorderThickness="1.5"
+                CornerRadius="3" />
+    </Canvas>
 </Window>
