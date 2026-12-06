@@ -111,6 +111,13 @@ graph TD
 
 ---
 
+## الرخصة
+
+Copyright (c) 2026 Mohammad AboulEla.  
+مرخّص تحت رخصة [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
+
+---
+
 ادعمنا عبر PayPal
 
 [![Donate](https://img.shields.io/badge/Support-PayPal-blue.svg)](https://paypal.me/mohammadmoustafa1)

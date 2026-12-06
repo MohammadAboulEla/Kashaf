@@ -174,14 +174,30 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,12" Orientation="Vertical">
-            <TextBlock Text="كشّاف — Kashaf"
-                       FontSize="18"
-                       FontWeight="SemiBold" />
-            <TextBlock Text="Hold-and-drag screen translator"
-                       FontSize="11.5"
-                       Opacity="0.65" />
-        </StackPanel>
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Vertical">
+                <TextBlock Text="كشّاف — Kashaf"
+                           FontSize="18"
+                           FontWeight="SemiBold" />
+                <TextBlock Text="Hold-and-drag screen translator"
+                           FontSize="11.5"
+                           Opacity="0.65" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    VerticalAlignment="Center"
+                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                    FontSize="15"
+                    Content="&#xE946;"
+                    ToolTip="About Kashaf"
+                    Click="OnAboutClick" />
+        </Grid>
 
         <!-- 2-Tab Content -->
         <TabControl Grid.Row="1" Style="{StaticResource SegmentedTabControlStyle}">
@@ -357,7 +373,7 @@
                                   Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
 
-                                <Grid Margin="0,0,0,8">
+                                <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="115" />
                                         <ColumnDefinition Width="*" />
@@ -365,11 +381,6 @@
                                     <TextBlock Text="Popup Position" VerticalAlignment="Center" />
                                     <ComboBox x:Name="PopupPositionCombo" Grid.Column="1" />
                                 </Grid>
-
-                                <CheckBox x:Name="CoverSelectedAreaCheckBox"
-                                          Margin="0,0,0,8"
-                                          Content="Cover selected area completely"
-                                          ToolTip="Expands the widget to cover the entire selected region so the original text underneath is hidden." />
 
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -426,7 +437,6 @@
                         <!-- Card 4: Application Scope & Startup -->
                         <Expander x:Name="AppScopeStartupExpander"
                                   Style="{StaticResource SectionExpanderStyle}"
-                                  Margin="0"
                                   Header="Application Scope &amp; Startup"
                                   Tag="AppScopeStartup"
                                   Expanded="OnSectionExpanderChanged"
@@ -519,23 +529,32 @@
                                               Grid.ColumnSpan="2"
                                               Content="Start minimized to tray" />
                                 </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="8" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0"
-                                            Content="Export Settings..."
-                                            Padding="10,5"
-                                            Click="OnExportSettingsClick" />
-                                    <Button Grid.Column="2"
-                                            Content="Import Settings..."
-                                            Padding="10,5"
-                                            Click="OnImportSettingsClick" />
-                                </Grid>
                             </StackPanel>
+                        </Expander>
+
+                        <!-- Card 5: Backup & Restore -->
+                        <Expander x:Name="BackupRestoreExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Margin="0"
+                                  Header="Backup &amp; Restore"
+                                  Tag="BackupRestore"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0"
+                                        Content="Export Settings..."
+                                        Padding="10,5"
+                                        Click="OnExportSettingsClick" />
+                                <Button Grid.Column="2"
+                                        Content="Import Settings..."
+                                        Padding="10,5"
+                                        Click="OnImportSettingsClick" />
+                            </Grid>
                         </Expander>
                     </StackPanel>
                 </ScrollViewer>
@@ -922,12 +941,22 @@
                                                   Unchecked="OnShadowCheckChanged" />
                                     </Grid>
 
-                                    <CheckBox x:Name="ShowActionButtonsCheckBox"
-                                              Margin="0,0,0,8"
-                                              Content="Show close &amp; refresh buttons"
-                                              ToolTip="Uncheck for a minimal card; dismiss using auto-hide timer, mouse movement, or Esc."
-                                              Checked="OnDesignCheckChanged"
-                                              Unchecked="OnDesignCheckChanged" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox x:Name="ShowActionButtonsCheckBox"
+                                                  Grid.Column="0"
+                                                  Content="Show close &amp; refresh buttons"
+                                                  ToolTip="Uncheck for a minimal card; dismiss using auto-hide timer, mouse movement, or Esc."
+                                                  Checked="OnDesignCheckChanged"
+                                                  Unchecked="OnDesignCheckChanged" />
+                                        <CheckBox x:Name="CoverSelectedAreaCheckBox"
+                                                  Grid.Column="1"
+                                                  Content="Cover selected area"
+                                                  ToolTip="Expands the widget to cover the entire selected region so the original text underneath is hidden." />
+                                    </Grid>
 
                                     <Grid x:Name="ShadowOptionsPanel">
                                         <Grid.ColumnDefinitions>

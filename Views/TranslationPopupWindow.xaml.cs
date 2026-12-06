@@ -263,11 +263,16 @@ public partial class TranslationPopupWindow : Window
 
             if (_coverSelectedArea && _hasResult)
             {
-                var selWidthDip = Math.Max(0, selBottomRight.X - selTopLeft.X);
-                var selHeightDip = Math.Max(0, selBottomRight.Y - selTopLeft.Y);
-                WidgetCard.SetMinimumCardSize(selWidthDip, selHeightDip);
+                var rawLeft = Math.Min(startDip.X, endDip.X);
+                var rawTop = Math.Min(startDip.Y, endDip.Y);
+                var rawWidthDip = Math.Max(1, Math.Abs(endDip.X - startDip.X));
+                var rawHeightDip = Math.Max(1, Math.Abs(endDip.Y - startDip.Y));
+                selCenterX = rawLeft + rawWidthDip / 2.0;
+                selCenterY = rawTop + rawHeightDip / 2.0;
+
+                WidgetCard.SetMinimumCardSize(rawWidthDip, rawHeightDip);
                 var margin = WidgetCard.CardOuterMargin;
-                MaxWidth = Math.Max(_configuredMaxWidth, selWidthDip + margin.Left + margin.Right);
+                MaxWidth = rawWidthDip + margin.Left + margin.Right;
                 UpdateLayout();
             }
             else

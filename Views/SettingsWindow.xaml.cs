@@ -1461,6 +1461,7 @@ public partial class SettingsWindow : Window
         LanguagesTranslatorExpander,
         PopupDismissalExpander,
         AppScopeStartupExpander,
+        BackupRestoreExpander,
         PresetTypographyExpander,
         ShapeSpacingExpander,
         ColorsExpander,
@@ -1591,6 +1592,12 @@ public partial class SettingsWindow : Window
         {
             System.Windows.MessageBox.Show(this, $"Failed to import settings: {ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void OnAboutClick(object sender, RoutedEventArgs e)
+    {
+        var about = new AboutWindow { Owner = this };
+        about.ShowDialog();
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)

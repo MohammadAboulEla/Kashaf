@@ -25,6 +25,7 @@ public partial class TranslationWidgetCard : WpfUserControl
         Color = WpfColor.FromRgb(0, 0, 0)
     };
     private bool _showActionButtons = true;
+    private Thickness _configuredPadding = new(14, 10, 14, 10);
 
     public event Action? RefreshClicked;
     public event Action? CloseClicked;
@@ -48,7 +49,8 @@ public partial class TranslationWidgetCard : WpfUserControl
         CardBorder.BorderBrush = ParseBrush(theme.BorderBrush, WpfBrushes.Gray);
         CardBorder.BorderThickness = new Thickness(theme.BorderThickness);
         CardBorder.CornerRadius = new CornerRadius(theme.CornerRadius);
-        CardBorder.Padding = ParseThickness(theme.Padding, new Thickness(14, 10, 14, 10));
+        _configuredPadding = ParseThickness(theme.Padding, new Thickness(14, 10, 14, 10));
+        CardBorder.Padding = _configuredPadding;
 
         if (showShadow)
         {
@@ -117,9 +119,12 @@ public partial class TranslationWidgetCard : WpfUserControl
 
     public void SetMinimumCardSize(double minWidth, double minHeight)
     {
-        CardBorder.MinWidth = Math.Max(0, minWidth);
-        CardBorder.MinHeight = Math.Max(0, minHeight);
-        ContentGrid.VerticalAlignment = (minWidth > 0 || minHeight > 0)
+        var isCover = minWidth > 0 || minHeight > 0;
+        CardBorder.Width = isCover ? minWidth : double.NaN;
+        CardBorder.MinWidth = isCover ? minWidth : 0;
+        CardBorder.MinHeight = isCover ? minHeight : 0;
+        CardBorder.Padding = isCover ? new Thickness(0) : _configuredPadding;
+        ContentGrid.VerticalAlignment = isCover
             ? VerticalAlignment.Center
             : VerticalAlignment.Top;
     }
