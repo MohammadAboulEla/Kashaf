@@ -750,7 +750,7 @@
                                                 <TextBlock Text="Corner Radius" FontSize="11.5" Opacity="0.8" />
                                                 <TextBlock x:Name="CornerRadiusValueText" FontSize="11.5" HorizontalAlignment="Right" />
                                             </Grid>
-                                            <Slider x:Name="CornerRadiusSlider" Grid.Row="1" Minimum="0" Maximum="32" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnDesignChanged" />
+                                            <Slider x:Name="CornerRadiusSlider" Grid.Row="1" Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnDesignChanged" />
                                         </Grid>
                                         <Grid Grid.Column="2">
                                             <Grid.RowDefinitions>
@@ -816,6 +816,10 @@
                                       Expanded="OnSectionExpanderChanged"
                                       Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
+                                    <CheckBox x:Name="UseSmartColorsCheckBox"
+                                              Margin="0,0,0,10"
+                                              Content="Use smart color system"
+                                              ToolTip="Automatically detects background and text colors from each selected region and applies them to the widget background and translation text." />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -1159,7 +1163,7 @@
                                                 <TextBlock Text="Corner Radius" FontSize="11.5" Opacity="0.8" />
                                                 <TextBlock x:Name="SelectionCornerRadiusValueText" FontSize="11.5" HorizontalAlignment="Right" />
                                             </Grid>
-                                            <Slider x:Name="SelectionCornerRadiusSlider" Grid.Row="1" Minimum="0" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
+                                            <Slider x:Name="SelectionCornerRadiusSlider" Grid.Row="1" Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
                                         </Grid>
                                     </Grid>
 

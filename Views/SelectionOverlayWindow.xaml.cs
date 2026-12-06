@@ -95,7 +95,7 @@ public partial class SelectionOverlayWindow : Window
         SelectionBox.Fill = style.CreateFillBrush();
         SelectionBox.Stroke = style.CreateBorderBrush();
         SelectionBox.StrokeThickness = Math.Clamp(style.BorderThickness, 0, 6);
-        var radius = Math.Clamp(style.CornerRadius, 0, 24);
+        var radius = Math.Clamp(style.CornerRadius, 0, 64);
         SelectionBox.RadiusX = radius;
         SelectionBox.RadiusY = radius;
         SelectionBox.StrokeDashArray = style.DashedBorder ? new DoubleCollection { 4, 3 } : null;

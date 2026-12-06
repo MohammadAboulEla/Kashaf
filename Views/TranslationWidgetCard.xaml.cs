@@ -109,10 +109,11 @@ public partial class TranslationWidgetCard : WpfUserControl
         TranslatedTextBlock.FontFamily = GoogleFontService.ResolveFontFamily(fontFamily);
         TranslatedTextBlock.FontSize = clampedSize;
         TranslatedTextBlock.FontWeight = ParseFontWeight(fontWeight);
-        TranslatedTextBlock.LineHeight = Math.Round(clampedSize * Math.Clamp(lineHeightMultiplier, 1.0, 2.2));
-        TranslatedTextBlock.Padding = (!showOriginalText && !_showActionButtons)
-            ? new Thickness(0, 2, 0, 0)
-            : new Thickness(0);
+        var lineHeight = Math.Round(clampedSize * Math.Clamp(lineHeightMultiplier, 1.0, 2.2));
+        TranslatedTextBlock.LineHeight = lineHeight;
+        var topCompensation = Math.Round(Math.Max(0, lineHeight - clampedSize) * 0.5);
+        TranslatedTextBlock.Margin = new Thickness(0, -topCompensation, 0, 0);
+        TranslatedTextBlock.Padding = new Thickness(0);
     }
 
     public Thickness CardOuterMargin => CardBorder.Margin;

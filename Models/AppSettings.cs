@@ -71,6 +71,7 @@ public sealed class AppSettings
     public string SelectionStyleId { get; set; } = "ocean-blue";
     public SelectionStyle? CustomSelectionStyle { get; set; }
     public List<SelectionStyle> SavedSelectionStyles { get; set; } = [];
+    public bool UseSmartColors { get; set; } = false;
     public int PopupMaxWidth { get; set; } = 420;
     public string PopupFontFamily { get; set; } = "Segoe UI";
     public int PopupFontSize { get; set; } = 17;

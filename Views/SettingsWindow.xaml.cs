@@ -355,6 +355,7 @@ public partial class SettingsWindow : Window
             FontSizeSlider.Value = Math.Clamp(settings.PopupFontSize, 12, 28);
             LineHeightSlider.Value = Math.Clamp(settings.PopupLineHeight, 1.0, 2.2);
             CoverSelectedAreaCheckBox.IsChecked = settings.CoverSelectedArea;
+            UseSmartColorsCheckBox.IsChecked = settings.UseSmartColors;
 
             ShowOriginalCheckBox.IsChecked = settings.ShowOriginalText;
             ShowShadowCheckBox.IsChecked = settings.ShowWidgetShadow;
@@ -428,7 +429,7 @@ public partial class SettingsWindow : Window
 
     private void PopulateDesignControlsFromTheme(WidgetTheme theme)
     {
-        CornerRadiusSlider.Value = Math.Clamp(theme.CornerRadius, 0, 32);
+        CornerRadiusSlider.Value = Math.Clamp(theme.CornerRadius, 0, 64);
         BorderWidthSlider.Value = Math.Clamp(theme.BorderThickness, 0, 6);
 
         var (padH, padV) = ParsePadding(theme.Padding);
@@ -999,6 +1000,7 @@ public partial class SettingsWindow : Window
             PopupMaxWidth = (int)MaxWidthSlider.Value,
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
             CoverSelectedArea = CoverSelectedAreaCheckBox.IsChecked == true,
+            UseSmartColors = UseSmartColorsCheckBox.IsChecked == true,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
             PopupFontSize = (int)FontSizeSlider.Value,
             PopupLineHeight = Math.Round(LineHeightSlider.Value, 2),
@@ -1139,7 +1141,7 @@ public partial class SettingsWindow : Window
         SelectionFillOpacitySlider.Value = Math.Clamp(style.FillOpacity, 0, 100);
         SelectionBorderOpacitySlider.Value = Math.Clamp(style.BorderOpacity, 0, 100);
         SelectionBorderWidthSlider.Value = Math.Clamp(style.BorderThickness, 0, 6);
-        SelectionCornerRadiusSlider.Value = Math.Clamp(style.CornerRadius, 0, 24);
+        SelectionCornerRadiusSlider.Value = Math.Clamp(style.CornerRadius, 0, 64);
         SelectionDashedCheckBox.IsChecked = style.DashedBorder;
     }
 
@@ -1175,7 +1177,7 @@ public partial class SettingsWindow : Window
         SelectionPreviewRect.Fill = style.CreateFillBrush();
         SelectionPreviewRect.Stroke = style.CreateBorderBrush();
         SelectionPreviewRect.StrokeThickness = Math.Clamp(style.BorderThickness, 0, 6);
-        var radius = Math.Clamp(style.CornerRadius, 0, 24);
+        var radius = Math.Clamp(style.CornerRadius, 0, 64);
         SelectionPreviewRect.RadiusX = radius;
         SelectionPreviewRect.RadiusY = radius;
         SelectionPreviewRect.StrokeDashArray = style.DashedBorder ? new DoubleCollection { 4, 3 } : null;

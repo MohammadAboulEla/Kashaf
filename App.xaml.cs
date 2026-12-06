@@ -466,11 +466,32 @@ public partial class App : WpfApp
 
             _popupWindow?.SetPlacement(startPoint, endPoint, rect, _settings.PopupPosition);
 
+            var useSmartColors = _settings.UseSmartColors;
+            var activeTheme = ResolveWidgetTheme(_settings);
+            (string BackgroundHex, string TextHex)? smartColors = null;
+
             using var softwareBitmap = await Task.Run(() =>
             {
                 using var bitmap = ScreenCaptureService.CaptureRegion(rect);
+                if (useSmartColors)
+                {
+                    var alpha = SmartColorService.ExtractAlpha(activeTheme.Background);
+                    smartColors = SmartColorService.ExtractColors(bitmap, alpha);
+                }
                 return OcrService.ToSoftwareBitmap(bitmap);
             }, ct);
+
+            if (smartColors is { } sc)
+            {
+                _popupWindow?.ApplyAppearance(
+                    activeTheme with { Background = sc.BackgroundHex, TranslationForeground = sc.TextHex },
+                    _settings.PopupFontFamily,
+                    _settings.PopupFontSize,
+                    _settings.PopupFontWeight,
+                    _settings.ShowOriginalText,
+                    _settings.ShowWidgetShadow,
+                    _settings.PopupLineHeight);
+            }
 
             var ocrText = await _ocrService.RecognizeAsync(softwareBitmap, _settings.OcrLanguage);
 
