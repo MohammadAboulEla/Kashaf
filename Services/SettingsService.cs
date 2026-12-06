@@ -29,7 +29,19 @@ public sealed class SettingsService
                 return new AppSettings();
 
             var json = File.ReadAllText(_settingsPath);
-            return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            if (settings.TriggerVirtualKeys is null || settings.TriggerVirtualKeys.Count == 0)
+            {
+                settings.TriggerVirtualKeys = TriggerKeyHelper.FromLegacyOption(settings.TriggerKey);
+            }
+            else
+            {
+                settings.TriggerVirtualKeys = settings.TriggerVirtualKeys
+                    .Select(TriggerKeyHelper.NormalizeVk)
+                    .Distinct()
+                    .ToList();
+            }
+            return settings;
         }
         catch
         {
@@ -44,6 +56,8 @@ public sealed class SettingsService
             Directory.CreateDirectory(dir);
 
         var json = JsonSerializer.Serialize(settings, JsonOptions);
-        File.WriteAllText(_settingsPath, json);
+        var tmpPath = _settingsPath + ".tmp";
+        File.WriteAllText(tmpPath, json);
+        File.Move(tmpPath, _settingsPath, overwrite: true);
     }
 }

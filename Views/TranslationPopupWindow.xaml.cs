@@ -1,16 +1,39 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
+using Ocri.Models;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
-using WpfClipboard = System.Windows.Clipboard;
-using WpfFlowDirection = System.Windows.FlowDirection;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace Ocri.Views;
 
 public partial class TranslationPopupWindow : Window
 {
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int MA_NOACTIVATE = 3;
+
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
     private static readonly HashSet<string> RtlLanguages = new(StringComparer.OrdinalIgnoreCase)
     {
         "ar", "he", "fa", "ur"
@@ -18,8 +41,14 @@ public partial class TranslationPopupWindow : Window
 
     private readonly DispatcherTimer _autoHideTimer;
     private int _durationSeconds = 6;
-    private string _currentTranslation = string.Empty;
+    private bool _hasResult;
     private Drawing.Point _lastAnchor;
+    private Drawing.Point _startPoint;
+    private Drawing.Point _endPoint;
+    private Drawing.Rectangle _selectionRect;
+    private PopupPositionOption _popupPosition = PopupPositionOption.EndPoint;
+
+    public event Action? RefreshRequested;
 
     public TranslationPopupWindow()
     {
@@ -31,19 +60,64 @@ public partial class TranslationPopupWindow : Window
             _autoHideTimer.Stop();
             Hide();
         };
+
+        WidgetCard.RefreshClicked += () => RefreshRequested?.Invoke();
+        WidgetCard.CloseClicked += () =>
+        {
+            _autoHideTimer.Stop();
+            Hide();
+        };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+    }
+
+    private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_MOUSEACTIVATE)
+        {
+            handled = true;
+            return new IntPtr(MA_NOACTIVATE);
+        }
+        return IntPtr.Zero;
+    }
+
+    public void ApplyAppearance(
+        WidgetTheme theme,
+        string fontFamily,
+        int fontSize,
+        string fontWeight,
+        bool showOriginalText,
+        bool showShadow)
+    {
+        WidgetCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginalText, showShadow);
+    }
+
+    public void SetPlacement(
+        Drawing.Point startPoint,
+        Drawing.Point endPoint,
+        Drawing.Rectangle selectionRect,
+        PopupPositionOption position)
+    {
+        _startPoint = startPoint;
+        _endPoint = endPoint;
+        _selectionRect = selectionRect;
+        _popupPosition = position;
     }
 
     public void ShowLoading(Drawing.Point physicalAnchor, string sourceText, int durationSeconds)
     {
         _durationSeconds = durationSeconds;
         _lastAnchor = physicalAnchor;
-        _currentTranslation = string.Empty;
+        _hasResult = false;
 
-        SourceTextBlock.Text = sourceText;
-        TranslatedTextBlock.FlowDirection = WpfFlowDirection.LeftToRight;
-        TranslatedTextBlock.Text = "Translating...";
-        CopyButton.IsEnabled = false;
-        CopyButton.Content = "Copy";
+        WidgetCard.SetContent(sourceText, "Translating...", isRtl: false, canRefresh: false);
 
         _autoHideTimer.Stop();
         PositionAndShow(physicalAnchor);
@@ -52,15 +126,10 @@ public partial class TranslationPopupWindow : Window
     public void ShowResult(string sourceText, string translatedText, string targetLang, int durationSeconds)
     {
         _durationSeconds = durationSeconds;
-        _currentTranslation = translatedText;
+        _hasResult = true;
 
-        SourceTextBlock.Text = sourceText;
-        TranslatedTextBlock.FlowDirection = RtlLanguages.Contains(targetLang)
-            ? WpfFlowDirection.RightToLeft
-            : WpfFlowDirection.LeftToRight;
-        TranslatedTextBlock.Text = translatedText;
-        CopyButton.IsEnabled = !string.IsNullOrWhiteSpace(translatedText);
-        CopyButton.Content = "Copy";
+        var isRtl = RtlLanguages.Contains(targetLang);
+        WidgetCard.SetContent(sourceText, translatedText, isRtl, canRefresh: true);
 
         UpdateLayout();
         PositionAndShow(_lastAnchor);
@@ -71,13 +140,9 @@ public partial class TranslationPopupWindow : Window
     {
         _durationSeconds = durationSeconds;
         _lastAnchor = physicalAnchor;
-        _currentTranslation = string.Empty;
+        _hasResult = false;
 
-        SourceTextBlock.Text = sourceText;
-        TranslatedTextBlock.FlowDirection = WpfFlowDirection.LeftToRight;
-        TranslatedTextBlock.Text = errorMessage;
-        CopyButton.IsEnabled = false;
-        CopyButton.Content = "Copy";
+        WidgetCard.SetContent(sourceText, errorMessage, isRtl: false, canRefresh: true);
 
         UpdateLayout();
         PositionAndShow(physicalAnchor);
@@ -98,17 +163,64 @@ public partial class TranslationPopupWindow : Window
         if (source?.CompositionTarget is not null)
         {
             var m = source.CompositionTarget.TransformFromDevice;
-            var anchorDip = m.Transform(new System.Windows.Point(physicalAnchor.X, physicalAnchor.Y));
+            var startDip = m.Transform(new System.Windows.Point(_startPoint.X, _startPoint.Y));
+            var endDip = m.Transform(new System.Windows.Point(_endPoint.X, _endPoint.Y));
+            var selTopLeft = m.Transform(new System.Windows.Point(_selectionRect.Left, _selectionRect.Top));
+            var selBottomRight = m.Transform(new System.Windows.Point(_selectionRect.Right, _selectionRect.Bottom));
+            var selCenterX = (selTopLeft.X + selBottomRight.X) / 2.0;
+            var selCenterY = (selTopLeft.Y + selBottomRight.Y) / 2.0;
+
             var workTopLeft = m.Transform(new System.Windows.Point(workArea.Left, workArea.Top));
             var workBottomRight = m.Transform(new System.Windows.Point(workArea.Right, workArea.Bottom));
 
-            var targetLeft = anchorDip.X + 12;
-            var targetTop = anchorDip.Y + 14;
+            double targetLeft;
+            double targetTop;
+
+            switch (_popupPosition)
+            {
+                case PopupPositionOption.TopRightAtEndPoint:
+                    targetLeft = endDip.X - ActualWidth + 10;
+                    targetTop = endDip.Y - 10;
+                    break;
+                case PopupPositionOption.TopRightAtStartPoint:
+                    targetLeft = startDip.X - ActualWidth + 10;
+                    targetTop = startDip.Y - 10;
+                    break;
+                case PopupPositionOption.StartPoint:
+                    targetLeft = startDip.X + 12;
+                    targetTop = startDip.Y + 14;
+                    if (targetTop + ActualHeight > workBottomRight.Y)
+                        targetTop = startDip.Y - ActualHeight - 10;
+                    break;
+                case PopupPositionOption.CenterOverSelection:
+                    targetLeft = selCenterX - ActualWidth / 2.0;
+                    targetTop = selCenterY - ActualHeight / 2.0;
+                    break;
+                case PopupPositionOption.AboveSelection:
+                    targetLeft = selCenterX - ActualWidth / 2.0;
+                    targetTop = selTopLeft.Y - ActualHeight + 6;
+                    if (targetTop < workTopLeft.Y)
+                        targetTop = selBottomRight.Y - 6;
+                    break;
+                case PopupPositionOption.BelowSelection:
+                    targetLeft = selCenterX - ActualWidth / 2.0;
+                    targetTop = selBottomRight.Y - 6;
+                    if (targetTop + ActualHeight > workBottomRight.Y)
+                        targetTop = selTopLeft.Y - ActualHeight + 6;
+                    break;
+                case PopupPositionOption.EndPoint:
+                default:
+                    targetLeft = endDip.X + 12;
+                    targetTop = endDip.Y + 14;
+                    if (targetTop + ActualHeight > workBottomRight.Y)
+                        targetTop = endDip.Y - ActualHeight - 10;
+                    break;
+            }
 
             if (targetLeft + ActualWidth > workBottomRight.X)
                 targetLeft = workBottomRight.X - ActualWidth;
             if (targetTop + ActualHeight > workBottomRight.Y)
-                targetTop = anchorDip.Y - ActualHeight - 10;
+                targetTop = workBottomRight.Y - ActualHeight;
 
             Left = Math.Max(workTopLeft.X, targetLeft);
             Top = Math.Max(workTopLeft.Y, targetTop);
@@ -118,6 +230,10 @@ public partial class TranslationPopupWindow : Window
             Left = physicalAnchor.X + 12;
             Top = physicalAnchor.Y + 14;
         }
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     private void RestartAutoHide()
@@ -130,21 +246,6 @@ public partial class TranslationPopupWindow : Window
         }
     }
 
-    private void OnCopyClick(object sender, RoutedEventArgs e)
-    {
-        if (!string.IsNullOrWhiteSpace(_currentTranslation))
-        {
-            WpfClipboard.SetText(_currentTranslation);
-            CopyButton.Content = "Copied";
-        }
-    }
-
-    private void OnCloseClick(object sender, RoutedEventArgs e)
-    {
-        _autoHideTimer.Stop();
-        Hide();
-    }
-
     private void OnWindowKeyDown(object sender, WpfKeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -154,12 +255,6 @@ public partial class TranslationPopupWindow : Window
         }
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e)
-    {
-        _autoHideTimer.Stop();
-        Hide();
-    }
-
     private void OnWindowMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
         _autoHideTimer.Stop();
@@ -167,7 +262,7 @@ public partial class TranslationPopupWindow : Window
 
     private void OnWindowMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (IsVisible && !string.IsNullOrEmpty(_currentTranslation))
+        if (IsVisible && _hasResult)
             RestartAutoHide();
     }
 }

@@ -16,11 +16,21 @@ public partial class SelectionOverlayWindow : Window
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
 
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
     private readonly DispatcherTimer _pollTimer;
     private Drawing.Point _startPoint;
@@ -50,19 +60,25 @@ public partial class SelectionOverlayWindow : Window
         _startPoint = startPoint;
         _minDragDistance = minDragDistance;
         SelectionBox.Visibility = Visibility.Collapsed;
-
-        // Show hidden/collapsed first so PresentationSource is available for DPI conversion.
-        if (!IsVisible)
-            Show();
-
-        PositionOverVirtualScreen();
+        SelectionBox.Width = 0;
+        SelectionBox.Height = 0;
         _pollTimer.Start();
+    }
+
+    private void PromoteTopmost()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     public void StopTracking()
     {
         _pollTimer.Stop();
+        Opacity = 0;
         SelectionBox.Visibility = Visibility.Collapsed;
+        SelectionBox.Width = 0;
+        SelectionBox.Height = 0;
         if (IsVisible)
             Hide();
     }
@@ -102,6 +118,16 @@ public partial class SelectionOverlayWindow : Window
             return;
         }
 
+        var revealedNow = false;
+        if (!IsVisible)
+        {
+            Opacity = 0;
+            Show();
+            PositionOverVirtualScreen();
+            PromoteTopmost();
+            revealedNow = true;
+        }
+
         var rect = ScreenCaptureService.ComputeCaptureRect(_startPoint, current);
         var source = PresentationSource.FromVisual(this);
         if (source?.CompositionTarget is not null)
@@ -124,5 +150,14 @@ public partial class SelectionOverlayWindow : Window
         }
 
         SelectionBox.Visibility = Visibility.Visible;
+
+        if (revealedNow)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_pollTimer.IsEnabled)
+                    Opacity = 1;
+            }, DispatcherPriority.Render);
+        }
     }
 }

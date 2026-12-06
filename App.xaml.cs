@@ -32,6 +32,9 @@ public partial class App : WpfApp
     private Forms.ToolStripMenuItem? _enableMenuItem;
     private Drawing.Icon? _appIcon;
     private CancellationTokenSource? _captureCts;
+    private Drawing.Point _lastStartPoint;
+    private Drawing.Point _lastEndPoint;
+    private bool _hasLastCapture;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -49,6 +52,7 @@ public partial class App : WpfApp
 
         _overlayWindow = new SelectionOverlayWindow();
         _popupWindow = new TranslationPopupWindow();
+        _popupWindow.RefreshRequested += OnRefreshRequested;
 
         InitializeTrayIcon();
 
@@ -89,6 +93,22 @@ public partial class App : WpfApp
         menu.Items.Add(settingsItem);
         menu.Items.Add(_enableMenuItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
+
+        if (ElevationService.IsAdministrator())
+        {
+            var adminItem = new Forms.ToolStripMenuItem("Running as Administrator")
+            {
+                Enabled = false
+            };
+            menu.Items.Add(adminItem);
+        }
+        else
+        {
+            var adminItem = new Forms.ToolStripMenuItem("Restart as Administrator (for Games)");
+            adminItem.Click += (_, _) => RestartAsAdministrator();
+            menu.Items.Add(adminItem);
+        }
+
         menu.Items.Add(exitItem);
 
         _trayIcon = new Forms.NotifyIcon
@@ -106,7 +126,17 @@ public partial class App : WpfApp
         if (_settingsWindow is null)
         {
             var languages = _ocrService.GetAvailableLanguages();
-            _settingsWindow = new SettingsWindow(_settings, languages, SaveSettings, ExitApplication);
+            _settingsWindow = new SettingsWindow(
+                _settings,
+                languages,
+                SaveSettings,
+                isRecording =>
+                {
+                    if (_hookService is not null)
+                        _hookService.IsSuspended = isRecording;
+                },
+                RestartAsAdministrator,
+                ExitApplication);
         }
         else
         {
@@ -132,11 +162,59 @@ public partial class App : WpfApp
         if (_hookService is not null)
         {
             _hookService.IsEnabled = settings.IsEnabled;
-            _hookService.TriggerKey = settings.TriggerKey;
+            _hookService.SetTriggerKeys(settings.TriggerVirtualKeys);
         }
 
         if (_enableMenuItem is not null && _enableMenuItem.Checked != settings.IsEnabled)
             _enableMenuItem.Checked = settings.IsEnabled;
+
+        if (_trayIcon is not null)
+        {
+            var label = $"Ocri — Hold {TriggerKeyHelper.Format(settings.TriggerVirtualKeys)}";
+            _trayIcon.Text = label.Length <= 63 ? label : label[..63];
+        }
+
+        var theme = WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+        _popupWindow?.ApplyAppearance(
+            theme,
+            settings.PopupFontFamily,
+            settings.PopupFontSize,
+            settings.PopupFontWeight,
+            settings.ShowOriginalText,
+            settings.ShowWidgetShadow);
+
+        if (GoogleFontService.IsGoogleFont(settings.PopupFontFamily) &&
+            !GoogleFontService.HasCachedFont(settings.PopupFontFamily))
+        {
+            _ = EnsureGoogleFontAndReapplyAsync(settings);
+        }
+    }
+
+    private async Task EnsureGoogleFontAndReapplyAsync(AppSettings settings)
+    {
+        try
+        {
+            if (await GoogleFontService.EnsureDownloadedAsync(settings.PopupFontFamily))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (string.Equals(_settings.PopupFontFamily, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var theme = WidgetThemeRegistry.GetById(_settings.WidgetStyleId);
+                        _popupWindow?.ApplyAppearance(
+                            theme,
+                            _settings.PopupFontFamily,
+                            _settings.PopupFontSize,
+                            _settings.PopupFontWeight,
+                            _settings.ShowOriginalText,
+                            _settings.ShowWidgetShadow);
+                    }
+                });
+            }
+        }
+        catch
+        {
+        }
     }
 
     private void OnCaptureStarted(Drawing.Point startPoint)
@@ -159,6 +237,24 @@ public partial class App : WpfApp
         if (distance < _settings.MinDragDistance)
             return;
 
+        _lastStartPoint = startPoint;
+        _lastEndPoint = endPoint;
+        _hasLastCapture = true;
+
+        await ExecuteCaptureAsync(startPoint, endPoint);
+    }
+
+    private async void OnRefreshRequested()
+    {
+        if (!_hasLastCapture)
+            return;
+
+        _popupWindow?.Hide();
+        await ExecuteCaptureAsync(_lastStartPoint, _lastEndPoint);
+    }
+
+    private async Task ExecuteCaptureAsync(Drawing.Point startPoint, Drawing.Point endPoint)
+    {
         _captureCts?.Cancel();
         _captureCts?.Dispose();
         _captureCts = new CancellationTokenSource();
@@ -166,12 +262,14 @@ public partial class App : WpfApp
 
         try
         {
-            // Give DWM a moment to clear the selection overlay before capturing the screen.
+            // Give DWM a moment to clear the selection/popup overlay before capturing the screen.
             await Task.Delay(25, ct);
 
             var rect = ScreenCaptureService.ComputeCaptureRect(startPoint, endPoint);
             if (rect.Width <= 0 || rect.Height <= 0)
                 return;
+
+            _popupWindow?.SetPlacement(startPoint, endPoint, rect, _settings.PopupPosition);
 
             using var bitmap = ScreenCaptureService.CaptureRegion(rect);
             var ocrText = await _ocrService.RecognizeAsync(bitmap, _settings.OcrLanguage);
@@ -228,7 +326,7 @@ public partial class App : WpfApp
 
         using var font = new Drawing.Font("Segoe UI", 16, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel);
         using var textBrush = new Drawing.SolidBrush(Drawing.Color.White);
-        var sf = new Drawing.StringFormat
+        using var sf = new Drawing.StringFormat
         {
             Alignment = Drawing.StringAlignment.Center,
             LineAlignment = Drawing.StringAlignment.Center
@@ -246,8 +344,38 @@ public partial class App : WpfApp
         }
     }
 
+    private void RestartAsAdministrator()
+    {
+        if (ElevationService.IsAdministrator())
+            return;
+
+        if (_singleInstanceMutex is not null)
+        {
+            try { _singleInstanceMutex.ReleaseMutex(); } catch (ApplicationException) { }
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+        }
+
+        if (ElevationService.RestartAsAdministrator())
+        {
+            ExitApplication();
+        }
+        else
+        {
+            _singleInstanceMutex = new Mutex(true, "Ocri_SingleInstance_Mutex", out _);
+        }
+    }
+
     private void ExitApplication()
     {
+        try
+        {
+            _settingsService.Save(_settings);
+        }
+        catch
+        {
+        }
+
         _captureCts?.Cancel();
         _captureCts?.Dispose();
         _hookService?.Dispose();
@@ -263,8 +391,13 @@ public partial class App : WpfApp
         _settingsWindow?.ForceClose();
         _overlayWindow?.Close();
         _popupWindow?.Close();
-        _singleInstanceMutex?.ReleaseMutex();
-        _singleInstanceMutex?.Dispose();
+
+        if (_singleInstanceMutex is not null)
+        {
+            try { _singleInstanceMutex.ReleaseMutex(); } catch (ApplicationException) { }
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+        }
 
         Shutdown();
     }

@@ -14,12 +14,7 @@ public sealed class GlobalHookService : IDisposable
     private const int WM_KEYUP = 0x0101;
     private const int WM_SYSKEYDOWN = 0x0104;
     private const int WM_SYSKEYUP = 0x0105;
-
-    private const int VK_LSHIFT = 0xA0;
-    private const int VK_RSHIFT = 0xA1;
-    private const int VK_LCONTROL = 0xA2;
-    private const int VK_LMENU = 0xA4;
-    private const int VK_RMENU = 0xA5;
+    private const int VK_ESCAPE = 0x1B;
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -57,16 +52,20 @@ public sealed class GlobalHookService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
     private readonly Dispatcher _dispatcher;
     private readonly LowLevelKeyboardProc _proc;
+    private readonly HashSet<int> _triggerKeys = [TriggerKeyHelper.VK_SHIFT];
+    private readonly HashSet<int> _pressedKeys = [];
     private IntPtr _hookId;
-    private bool _isDown;
+    private bool _isCapturing;
     private bool _cancelled;
-    private int _activeVkCode;
     private Drawing.Point _startPoint;
 
     public bool IsEnabled { get; set; } = true;
-    public TriggerKeyOption TriggerKey { get; set; } = TriggerKeyOption.AnyShift;
+    public bool IsSuspended { get; set; }
 
     public event Action<Drawing.Point>? CaptureStarted;
     public event Action<Drawing.Point, Drawing.Point>? CaptureCompleted;
@@ -76,6 +75,20 @@ public sealed class GlobalHookService : IDisposable
     {
         _dispatcher = dispatcher;
         _proc = HookCallback;
+    }
+
+    public void SetTriggerKeys(IEnumerable<int> vkCodes)
+    {
+        _triggerKeys.Clear();
+        foreach (var vk in vkCodes)
+            _triggerKeys.Add(TriggerKeyHelper.NormalizeVk(vk));
+
+        if (_triggerKeys.Count == 0)
+            _triggerKeys.Add(TriggerKeyHelper.VK_SHIFT);
+
+        _pressedKeys.Clear();
+        _isCapturing = false;
+        _cancelled = false;
     }
 
     public void Start()
@@ -99,46 +112,53 @@ public sealed class GlobalHookService : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && IsEnabled)
+        if (nCode >= 0 && IsEnabled && !IsSuspended)
         {
             var msg = wParam.ToInt32();
             var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            var vk = (int)info.vkCode;
+            var vk = TriggerKeyHelper.NormalizeVk((int)info.vkCode);
             var isKeyDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             var isKeyUp = msg == WM_KEYUP || msg == WM_SYSKEYUP;
 
             if (isKeyDown)
             {
-                if (!_isDown && IsConfiguredTriggerKey(vk))
+                _pressedKeys.Add(vk);
+
+                if (!_isCapturing)
                 {
-                    _isDown = true;
-                    _cancelled = false;
-                    _activeVkCode = vk;
-                    _startPoint = GetPhysicalCursorPos();
-                    _dispatcher.BeginInvoke(() => CaptureStarted?.Invoke(_startPoint));
-                }
-                else if (_isDown && vk != _activeVkCode)
-                {
-                    // Any other key pressed while holding trigger (e.g. Shift+A or Esc) cancels capture.
-                    if (!_cancelled)
+                    // Prune any stale keys whose key-up was missed (e.g. UAC or focus switch).
+                    _pressedKeys.RemoveWhere(k => k != vk && !IsKeyPhysicallyDown(k));
+
+                    if (_triggerKeys.Count > 0 && _pressedKeys.SetEquals(_triggerKeys))
                     {
-                        _cancelled = true;
-                        _dispatcher.BeginInvoke(() => CaptureCancelled?.Invoke());
+                        _isCapturing = true;
+                        _cancelled = false;
+                        _startPoint = GetPhysicalCursorPos();
+                        _dispatcher.BeginInvoke(() => CaptureStarted?.Invoke(_startPoint));
                     }
                 }
-            }
-            else if (isKeyUp && _isDown && vk == _activeVkCode)
-            {
-                _isDown = false;
-                var wasCancelled = _cancelled;
-                _cancelled = false;
-                _activeVkCode = 0;
-
-                if (!wasCancelled)
+                else if ((vk == VK_ESCAPE || !_triggerKeys.Contains(vk)) && !_cancelled)
                 {
-                    var endPoint = GetPhysicalCursorPos();
-                    var startPoint = _startPoint;
-                    _dispatcher.BeginInvoke(() => CaptureCompleted?.Invoke(startPoint, endPoint));
+                    _cancelled = true;
+                    _dispatcher.BeginInvoke(() => CaptureCancelled?.Invoke());
+                }
+            }
+            else if (isKeyUp)
+            {
+                _pressedKeys.Remove(vk);
+
+                if (_isCapturing && _triggerKeys.Contains(vk))
+                {
+                    _isCapturing = false;
+                    var wasCancelled = _cancelled;
+                    _cancelled = false;
+
+                    if (!wasCancelled)
+                    {
+                        var endPoint = GetPhysicalCursorPos();
+                        var startPoint = _startPoint;
+                        _dispatcher.BeginInvoke(() => CaptureCompleted?.Invoke(startPoint, endPoint));
+                    }
                 }
             }
         }
@@ -146,16 +166,16 @@ public sealed class GlobalHookService : IDisposable
         return CallNextHookEx(_hookId, nCode, wParam, lParam);
     }
 
-    private bool IsConfiguredTriggerKey(int vk) => TriggerKey switch
+    private static bool IsKeyPhysicallyDown(int normalizedVk)
     {
-        TriggerKeyOption.AnyShift => vk == VK_LSHIFT || vk == VK_RSHIFT,
-        TriggerKeyOption.LeftShift => vk == VK_LSHIFT,
-        TriggerKeyOption.RightShift => vk == VK_RSHIFT,
-        TriggerKeyOption.LeftAlt => vk == VK_LMENU,
-        TriggerKeyOption.RightAlt => vk == VK_RMENU,
-        TriggerKeyOption.LeftCtrl => vk == VK_LCONTROL,
-        _ => false
-    };
+        if (normalizedVk == TriggerKeyHelper.VK_LWIN)
+        {
+            return (GetAsyncKeyState(TriggerKeyHelper.VK_LWIN) & 0x8000) != 0
+                || (GetAsyncKeyState(TriggerKeyHelper.VK_RWIN) & 0x8000) != 0;
+        }
+
+        return (GetAsyncKeyState(normalizedVk) & 0x8000) != 0;
+    }
 
     public void Dispose()
     {
