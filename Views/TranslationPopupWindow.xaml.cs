@@ -196,7 +196,7 @@ public partial class TranslationPopupWindow : Window
         _lastAnchor = physicalAnchor;
         _hasResult = false;
 
-        WidgetCard.SetContent(sourceText, "Translating...", isRtl: false, canRefresh: false);
+        WidgetCard.SetContent(sourceText, "...", isRtl: false, canRefresh: false);
 
         _autoHideTimer.Stop();
         _mouseAwayTimer.Stop();

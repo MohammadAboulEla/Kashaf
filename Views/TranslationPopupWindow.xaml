@@ -10,7 +10,7 @@
         ShowActivated="False"
         SizeToContent="WidthAndHeight"
         MaxWidth="420"
-        MinWidth="220"
+        MinWidth="96"
         ResizeMode="NoResize"
         KeyDown="OnWindowKeyDown"
         MouseEnter="OnWindowMouseEnter"
