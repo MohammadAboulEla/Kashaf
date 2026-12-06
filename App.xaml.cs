@@ -31,6 +31,7 @@ public partial class App : WpfApp
     private readonly TranslationService _translationService = new();
 
     private AppSettings _settings = new();
+    private UpdateInfo? _availableUpdate;
     private GlobalHookService? _hookService;
     private SelectionOverlayWindow? _overlayWindow;
     private TranslationPopupWindow? _popupWindow;
@@ -102,6 +103,34 @@ public partial class App : WpfApp
         var launchedForTray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!launchedForTray && !_settings.StartMinimizedToTray)
             OpenSettings();
+
+        if (_settings.AutoCheckUpdates)
+            _ = CheckForUpdateOnStartupAsync();
+    }
+
+    private async Task CheckForUpdateOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            var info = await UpdateService.CheckForUpdateAsync();
+            if (!info.IsUpdateAvailable)
+                return;
+
+            _availableUpdate = info;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _trayIcon?.ShowBalloonTip(
+                    4000,
+                    "Kashaf Update Available",
+                    $"Version {info.TagName} is available. Open Settings -> Info to update.",
+                    Forms.ToolTipIcon.Info);
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.CheckForUpdateOnStartupAsync", ex);
+        }
     }
 
     private void StartIpcListener(EventWaitHandle showEvent, CancellationToken ct)
@@ -203,7 +232,8 @@ public partial class App : WpfApp
                 {
                     win.CaptureBoundsInto(_settings);
                     _settingsService.Save(_settings);
-                });
+                },
+                () => _availableUpdate);
             if (_wpfAppIcon is not null)
                 _settingsWindow.Icon = _wpfAppIcon;
         }

@@ -4,9 +4,9 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Kashaf</AssemblyName>
     <Product>Kashaf</Product>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
     <Authors>Mohammad AboulEla</Authors>
     <Company>Mohammad AboulEla</Company>
     <Description>Instant on-screen OCR and Arabic translation overlay for Windows.</Description>

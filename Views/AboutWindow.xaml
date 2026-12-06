@@ -7,6 +7,18 @@
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
+    <Window.Resources>
+        <Style TargetType="Hyperlink">
+            <Setter Property="Foreground" Value="#FF4DA3FF" />
+            <Setter Property="TextDecorations" Value="{x:Null}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#FF7AB8F5" />
+                    <Setter Property="TextDecorations" Value="Underline" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
     <StackPanel Margin="20,18">
         <Grid Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
@@ -30,9 +42,17 @@
             </StackPanel>
         </Grid>
 
-        <TextBlock Text="Instant on-screen OCR and Arabic translation overlay for Windows."
+        <TextBlock Text="أداة خفيفة وسريعة لويندوز 10 و11 للالتقاط الفوري للنصوص من الشاشة والتعرّف عليها ضوئياً (OCR) وترجمتها لحظياً في نافذة عائمة أنيقة."
+                   FlowDirection="RightToLeft"
                    FontSize="12"
-                   Opacity="0.85"
+                   Opacity="0.88"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,6" />
+
+        <TextBlock Text="اضغط مطولاً على مفتاح الاختصار، اسحب المؤشر فوق الكلمة أو النص، ثم ارفع يدك لتظهر الترجمة فوراً."
+                   FlowDirection="RightToLeft"
+                   FontSize="12"
+                   Opacity="0.78"
                    TextWrapping="Wrap"
                    Margin="0,0,0,14" />
 
@@ -56,7 +76,7 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Author" FontSize="12" Opacity="0.7" Margin="0,0,0,6" />
-                <TextBlock Grid.Row="0" Grid.Column="1" Text="Mohammad AboulEla" FontSize="12" Margin="0,0,0,6" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="Mohammad Aboul Ela" FontSize="12" Margin="0,0,0,6" />
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="License" FontSize="12" Opacity="0.7" Margin="0,0,0,6" />
                 <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" Margin="0,0,0,6">
@@ -65,9 +85,9 @@
                 </TextBlock>
 
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Repository" FontSize="12" Opacity="0.7" Margin="0,0,0,6" />
-                <TextBlock Grid.Row="2" Grid.Column="1" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,0,0,6">
+                <TextBlock Grid.Row="2" Grid.Column="1" FontSize="12" Margin="0,0,0,6">
                     <Hyperlink NavigateUri="https://github.com/MohammadAboulEla/Kashaf"
-                               RequestNavigate="OnRequestNavigate">github.com/MohammadAboulEla/Kashaf</Hyperlink>
+                               RequestNavigate="OnRequestNavigate">GitHub</Hyperlink>
                 </TextBlock>
 
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Releases" FontSize="12" Opacity="0.7" Margin="0,0,0,6" />
@@ -79,9 +99,43 @@
                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Support" FontSize="12" Opacity="0.7" />
                 <TextBlock Grid.Row="4" Grid.Column="1" FontSize="12">
                     <Hyperlink NavigateUri="https://paypal.me/mohammadmoustafa1"
-                               RequestNavigate="OnRequestNavigate">PayPal (paypal.me/mohammadmoustafa1)</Hyperlink>
+                               RequestNavigate="OnRequestNavigate">PayPal</Hyperlink>
                 </TextBlock>
             </Grid>
+        </Border>
+
+        <Border CornerRadius="8"
+                Padding="14,12"
+                Background="#12808080"
+                BorderBrush="#24808080"
+                BorderThickness="1"
+                Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock x:Name="UpdateStatusText"
+                           Text="Click Check for Updates to check GitHub Releases."
+                           FontSize="12"
+                           Opacity="0.85"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,8" />
+                <ProgressBar x:Name="UpdateProgressBar"
+                             Height="4"
+                             Minimum="0"
+                             Maximum="100"
+                             Visibility="Collapsed"
+                             Margin="0,0,0,8" />
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="CheckUpdateButton"
+                            Content="Check for Updates"
+                            Padding="12,5"
+                            Click="OnCheckUpdateClick" />
+                    <Button x:Name="InstallUpdateButton"
+                            Content="Update &amp; Restart"
+                            Padding="12,5"
+                            Margin="8,0,0,0"
+                            Visibility="Collapsed"
+                            Click="OnInstallUpdateClick" />
+                </StackPanel>
+            </StackPanel>
         </Border>
 
         <Button Content="Close"

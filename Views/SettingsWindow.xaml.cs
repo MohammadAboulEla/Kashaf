@@ -147,6 +147,7 @@ public partial class SettingsWindow : Window
     private readonly Action _onRestartAsAdmin;
     private readonly Action _onQuit;
     private readonly Action<SettingsWindow>? _onHidden;
+    private readonly Func<UpdateInfo?>? _getAvailableUpdate;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -155,7 +156,8 @@ public partial class SettingsWindow : Window
         Action<bool> onRecordingChanged,
         Action onRestartAsAdmin,
         Action onQuit,
-        Action<SettingsWindow>? onHidden = null)
+        Action<SettingsWindow>? onHidden = null,
+        Func<UpdateInfo?>? getAvailableUpdate = null)
     {
         InitializeComponent();
 
@@ -164,6 +166,7 @@ public partial class SettingsWindow : Window
         _onRestartAsAdmin = onRestartAsAdmin;
         _onQuit = onQuit;
         _onHidden = onHidden;
+        _getAvailableUpdate = getAvailableUpdate;
 
         if (ElevationService.IsAdministrator())
         {
@@ -339,6 +342,7 @@ public partial class SettingsWindow : Window
             AutoCopyCheckBox.IsChecked = settings.AutoCopyTranslation;
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
+            AutoCheckUpdatesCheckBox.IsChecked = settings.AutoCheckUpdates;
             RequireVisibleCursorCheckBox.IsChecked = settings.RequireVisibleCursor;
             ShowInScreenCaptureCheckBox.IsChecked = settings.ShowInScreenCapture;
 
@@ -944,6 +948,7 @@ public partial class SettingsWindow : Window
             AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true,
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
+            AutoCheckUpdates = AutoCheckUpdatesCheckBox.IsChecked != false,
             WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice) is { IsUnsavedCustom: false } wt
                 ? wt.Theme.Id
                 : _lastWidgetPresetId,
@@ -1596,7 +1601,7 @@ public partial class SettingsWindow : Window
 
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
-        var about = new AboutWindow { Owner = this };
+        var about = new AboutWindow(_getAvailableUpdate?.Invoke(), _onQuit) { Owner = this };
         about.ShowDialog();
     }
 

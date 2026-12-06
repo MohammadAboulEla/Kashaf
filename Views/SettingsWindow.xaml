@@ -526,8 +526,11 @@
                                     <CheckBox x:Name="StartMinimizedCheckBox"
                                               Grid.Row="1"
                                               Grid.Column="0"
-                                              Grid.ColumnSpan="2"
                                               Content="Start minimized to tray" />
+                                    <CheckBox x:Name="AutoCheckUpdatesCheckBox"
+                                              Grid.Row="1"
+                                              Grid.Column="1"
+                                              Content="Check for updates on startup" />
                                 </Grid>
                             </StackPanel>
                         </Expander>

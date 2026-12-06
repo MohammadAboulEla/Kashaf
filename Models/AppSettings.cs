@@ -63,6 +63,7 @@ public sealed class AppSettings
     public bool AutoCopyTranslation { get; set; } = false;
     public bool StartWithWindows { get; set; } = false;
     public bool StartMinimizedToTray { get; set; } = false;
+    public bool AutoCheckUpdates { get; set; } = true;
     public string WidgetStyleId { get; set; } = "midnight";
     public WidgetTheme? CustomTheme { get; set; }
     public List<WidgetTheme> SavedWidgetThemes { get; set; } = [];
