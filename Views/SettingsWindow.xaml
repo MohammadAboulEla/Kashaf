@@ -765,7 +765,7 @@
                             </Border>
 
                             <!-- Card 4: Effects & Display -->
-                            <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                            <Border Style="{StaticResource SectionCardStyle}">
                                 <StackPanel>
                                     <TextBlock Text="Effects &amp; Display" Style="{StaticResource SectionTitleStyle}" />
 
@@ -815,6 +815,145 @@
                                             <Slider x:Name="ShadowOpacitySlider" Grid.Row="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnDesignChanged" />
                                         </Grid>
                                     </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card 5: Selection Rectangle -->
+                            <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Text="Selection Rectangle" Style="{StaticResource SectionTitleStyle}" />
+
+                                    <Border Height="56"
+                                            Margin="0,0,0,10"
+                                            CornerRadius="6"
+                                            Background="#1E2228"
+                                            BorderBrush="#24808080"
+                                            BorderThickness="1">
+                                        <Rectangle x:Name="SelectionPreviewRect"
+                                                   Width="150"
+                                                   Height="34"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Fill="#280078D4"
+                                                   Stroke="#FF0078D4"
+                                                   StrokeThickness="1.5"
+                                                   RadiusX="3"
+                                                   RadiusY="3" />
+                                    </Border>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Selection Preset" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SelectionStyleCombo"
+                                                  Grid.Column="1"
+                                                  SelectionChanged="OnSelectionPresetChanged" />
+                                        <Button Content="Reset Preset"
+                                                Grid.Column="2"
+                                                Padding="10,4"
+                                                Margin="6,0,0,0"
+                                                Click="OnResetSelectionPresetClick" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Fill Color" Style="{StaticResource FieldLabelStyle}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="6" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="SelectionFillColorSwatch" Grid.Column="0" Height="24" BorderThickness="1" BorderBrush="#44808080" Tag="SelFill" Click="OnPickColorClick" />
+                                                <TextBox x:Name="SelectionFillColorBox" Grid.Column="2" VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="12" TextChanged="OnSelectionColorTextChanged" />
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Border Color" Style="{StaticResource FieldLabelStyle}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="6" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="SelectionBorderColorSwatch" Grid.Column="0" Height="24" BorderThickness="1" BorderBrush="#44808080" Tag="SelBorder" Click="OnPickColorClick" />
+                                                <TextBox x:Name="SelectionBorderColorBox" Grid.Column="2" VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="12" TextChanged="OnSelectionColorTextChanged" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                <TextBlock Text="Fill Opacity" FontSize="11.5" Opacity="0.8" />
+                                                <TextBlock x:Name="SelectionFillOpacityValueText" FontSize="11.5" HorizontalAlignment="Right" />
+                                            </Grid>
+                                            <Slider x:Name="SelectionFillOpacitySlider" Grid.Row="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
+                                        </Grid>
+                                        <Grid Grid.Column="2">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                <TextBlock Text="Border Opacity" FontSize="11.5" Opacity="0.8" />
+                                                <TextBlock x:Name="SelectionBorderOpacityValueText" FontSize="11.5" HorizontalAlignment="Right" />
+                                            </Grid>
+                                            <Slider x:Name="SelectionBorderOpacitySlider" Grid.Row="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
+                                        </Grid>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                <TextBlock Text="Border Width" FontSize="11.5" Opacity="0.8" />
+                                                <TextBlock x:Name="SelectionBorderWidthValueText" FontSize="11.5" HorizontalAlignment="Right" />
+                                            </Grid>
+                                            <Slider x:Name="SelectionBorderWidthSlider" Grid.Row="1" Minimum="0" Maximum="6" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
+                                        </Grid>
+                                        <Grid Grid.Column="2">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Grid.Row="0" Margin="0,0,0,2">
+                                                <TextBlock Text="Corner Radius" FontSize="11.5" Opacity="0.8" />
+                                                <TextBlock x:Name="SelectionCornerRadiusValueText" FontSize="11.5" HorizontalAlignment="Right" />
+                                            </Grid>
+                                            <Slider x:Name="SelectionCornerRadiusSlider" Grid.Row="1" Minimum="0" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSelectionDesignChanged" />
+                                        </Grid>
+                                    </Grid>
+
+                                    <CheckBox x:Name="SelectionDashedCheckBox"
+                                              Content="Dashed border"
+                                              Checked="OnSelectionCheckChanged"
+                                              Unchecked="OnSelectionCheckChanged" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -65,6 +65,8 @@ public sealed class AppSettings
     public bool StartMinimizedToTray { get; set; } = false;
     public string WidgetStyleId { get; set; } = "midnight";
     public WidgetTheme? CustomTheme { get; set; }
+    public string SelectionStyleId { get; set; } = "ocean-blue";
+    public SelectionStyle? CustomSelectionStyle { get; set; }
     public int PopupMaxWidth { get; set; } = 420;
     public string PopupFontFamily { get; set; } = "Segoe UI";
     public int PopupFontSize { get; set; } = 17;

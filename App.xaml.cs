@@ -246,6 +246,8 @@ public partial class App : WpfApp
         }
 
         var theme = settings.CustomTheme ?? WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+        var selectionStyle = settings.CustomSelectionStyle ?? SelectionStyleRegistry.GetById(settings.SelectionStyleId);
+        _overlayWindow?.ApplyStyle(selectionStyle);
         _popupWindow?.SetMaxWidth(settings.PopupMaxWidth);
         _popupWindow?.ConfigureAutoHideOnMouseMove(settings.AutoHideOnMouseMove, settings.AutoHideMouseDistance);
         _popupWindow?.ApplyAppearance(

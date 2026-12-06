@@ -10,12 +10,13 @@
         ResizeMode="NoResize">
     <Canvas x:Name="OverlayCanvas"
             IsHitTestVisible="False">
-        <Border x:Name="SelectionBox"
-                Visibility="Collapsed"
-                IsHitTestVisible="False"
-                Background="#280078D4"
-                BorderBrush="#FF0078D4"
-                BorderThickness="1.5"
-                CornerRadius="3" />
+        <Rectangle x:Name="SelectionBox"
+                   Visibility="Collapsed"
+                   IsHitTestVisible="False"
+                   Fill="#280078D4"
+                   Stroke="#FF0078D4"
+                   StrokeThickness="1.5"
+                   RadiusX="3"
+                   RadiusY="3" />
     </Canvas>
 </Window>

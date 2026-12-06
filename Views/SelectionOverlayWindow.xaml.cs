@@ -2,7 +2,9 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Kashaf.Models;
 using Kashaf.Services;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -63,6 +65,17 @@ public partial class SelectionOverlayWindow : Window
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    }
+
+    public void ApplyStyle(SelectionStyle style)
+    {
+        SelectionBox.Fill = style.CreateFillBrush();
+        SelectionBox.Stroke = style.CreateBorderBrush();
+        SelectionBox.StrokeThickness = Math.Clamp(style.BorderThickness, 0, 6);
+        var radius = Math.Clamp(style.CornerRadius, 0, 24);
+        SelectionBox.RadiusX = radius;
+        SelectionBox.RadiusY = radius;
+        SelectionBox.StrokeDashArray = style.DashedBorder ? new DoubleCollection { 4, 3 } : null;
     }
 
     public void BeginTracking(Drawing.Point startPoint, int minDragDistance)

@@ -30,6 +30,11 @@ public partial class SettingsWindow : Window
         public override string ToString() => Theme.Name;
     }
 
+    private sealed record SelectionStyleChoice(SelectionStyle Style)
+    {
+        public override string ToString() => Style.Name;
+    }
+
     private sealed record PositionChoice(PopupPositionOption Option, string DisplayName)
     {
         public override string ToString() => DisplayName;
@@ -123,6 +128,7 @@ public partial class SettingsWindow : Window
     private bool _isLoading = true;
     private bool _isRecording;
     private bool _isCustomTheme;
+    private bool _isCustomSelectionStyle;
     private Rect? _lastNormalBounds;
     private List<int> _selectedTriggerKeys = [TriggerKeyHelper.VK_SHIFT];
     private readonly HashSet<int> _recordingHeldKeys = [];
@@ -294,6 +300,19 @@ public partial class SettingsWindow : Window
             MaxWidthSlider.Value = Math.Clamp(settings.PopupMaxWidth, 260, 720);
             PopulateDesignControlsFromTheme(activeTheme);
 
+            var selectionChoices = SelectionStyleRegistry.BuiltInStyles
+                .Select(s => new SelectionStyleChoice(s))
+                .ToList();
+            SelectionStyleCombo.ItemsSource = selectionChoices;
+            var selectedSelectionChoice = selectionChoices.FirstOrDefault(
+                x => string.Equals(x.Style.Id, settings.SelectionStyleId, StringComparison.OrdinalIgnoreCase))
+                ?? selectionChoices[0];
+            SelectionStyleCombo.SelectedItem = selectedSelectionChoice;
+
+            _isCustomSelectionStyle = settings.CustomSelectionStyle is not null;
+            var activeSelectionStyle = settings.CustomSelectionStyle ?? selectedSelectionChoice.Style;
+            PopulateSelectionControls(activeSelectionStyle);
+
             PopupPositionCombo.SelectedItem = PositionChoices.FirstOrDefault(x => x.Option == settings.PopupPosition)
                 ?? PositionChoices[0];
 
@@ -333,6 +352,7 @@ public partial class SettingsWindow : Window
         }
 
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     public void ForceClose()
@@ -518,6 +538,7 @@ public partial class SettingsWindow : Window
         UpdateSliderLabels();
         if (!_isLoading)
             UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
@@ -560,6 +581,7 @@ public partial class SettingsWindow : Window
             _isLoading = false;
         }
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -570,6 +592,7 @@ public partial class SettingsWindow : Window
 
         _isCustomTheme = true;
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnDesignCheckChanged(object sender, RoutedEventArgs e)
@@ -586,6 +609,7 @@ public partial class SettingsWindow : Window
 
         _isCustomTheme = true;
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnColorTextChanged(object sender, TextChangedEventArgs e)
@@ -600,6 +624,7 @@ public partial class SettingsWindow : Window
 
         _isCustomTheme = true;
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnPickColorClick(object sender, RoutedEventArgs e)
@@ -616,6 +641,8 @@ public partial class SettingsWindow : Window
             "ButtonFg" => ButtonFgColorBox,
             "ButtonBg" => ButtonBgColorBox,
             "Accent" => AccentColorBox,
+            "SelFill" => SelectionFillColorBox,
+            "SelBorder" => SelectionBorderColorBox,
             _ => null
         };
         if (targetBox is null)
@@ -631,7 +658,7 @@ public partial class SettingsWindow : Window
         if (dlg.ShowDialog() != Forms.DialogResult.OK)
             return;
 
-        if (tag == "Bg")
+        if (tag is "Bg" or "SelFill" or "SelBorder")
         {
             targetBox.Text = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
         }
@@ -647,12 +674,14 @@ public partial class SettingsWindow : Window
     {
         if (!_isLoading)
             UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnCheckPreviewChanged(object sender, RoutedEventArgs e)
     {
         if (!_isLoading)
             UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnShadowCheckChanged(object sender, RoutedEventArgs e)
@@ -662,6 +691,7 @@ public partial class SettingsWindow : Window
 
         if (!_isLoading)
             UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private async void OnFontFamilyChanged(object sender, SelectionChangedEventArgs e)
@@ -753,6 +783,18 @@ public partial class SettingsWindow : Window
 
         if (ShadowOpacityValueText is not null)
             ShadowOpacityValueText.Text = $"{(int)ShadowOpacitySlider.Value}%";
+
+        if (SelectionFillOpacityValueText is not null)
+            SelectionFillOpacityValueText.Text = $"{(int)SelectionFillOpacitySlider.Value}%";
+
+        if (SelectionBorderOpacityValueText is not null)
+            SelectionBorderOpacityValueText.Text = $"{(int)SelectionBorderOpacitySlider.Value}%";
+
+        if (SelectionBorderWidthValueText is not null)
+            SelectionBorderWidthValueText.Text = $"{SelectionBorderWidthSlider.Value:0.#} px";
+
+        if (SelectionCornerRadiusValueText is not null)
+            SelectionCornerRadiusValueText.Text = $"{(int)SelectionCornerRadiusSlider.Value} px";
     }
 
     private void UpdatePreview()
@@ -808,6 +850,8 @@ public partial class SettingsWindow : Window
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
             WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme.Id ?? "midnight",
             CustomTheme = _isCustomTheme ? BuildThemeFromDesignUi() : null,
+            SelectionStyleId = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style.Id ?? "ocean-blue",
+            CustomSelectionStyle = _isCustomSelectionStyle ? BuildSelectionStyleFromUi() : null,
             PopupMaxWidth = (int)MaxWidthSlider.Value,
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
@@ -930,6 +974,137 @@ public partial class SettingsWindow : Window
         else if (tb == ButtonFgColorBox) UpdateSwatch(ButtonFgColorSwatch, tb.Text);
         else if (tb == ButtonBgColorBox) UpdateSwatch(ButtonBgColorSwatch, tb.Text);
         else if (tb == AccentColorBox) UpdateSwatch(AccentColorSwatch, tb.Text);
+        else if (tb == SelectionFillColorBox) UpdateSwatch(SelectionFillColorSwatch, tb.Text);
+        else if (tb == SelectionBorderColorBox) UpdateSwatch(SelectionBorderColorSwatch, tb.Text);
+    }
+
+    private void PopulateSelectionControls(SelectionStyle style)
+    {
+        var fillRgb = SelectionStyle.ParseHexRgb(style.FillColor, WpfColor.FromRgb(0x00, 0x78, 0xD4));
+        SelectionFillColorBox.Text = $"#{fillRgb.R:X2}{fillRgb.G:X2}{fillRgb.B:X2}";
+        UpdateSwatch(SelectionFillColorSwatch, SelectionFillColorBox.Text);
+
+        var borderRgb = SelectionStyle.ParseHexRgb(style.BorderColor, WpfColor.FromRgb(0x00, 0x78, 0xD4));
+        SelectionBorderColorBox.Text = $"#{borderRgb.R:X2}{borderRgb.G:X2}{borderRgb.B:X2}";
+        UpdateSwatch(SelectionBorderColorSwatch, SelectionBorderColorBox.Text);
+
+        SelectionFillOpacitySlider.Value = Math.Clamp(style.FillOpacity, 0, 100);
+        SelectionBorderOpacitySlider.Value = Math.Clamp(style.BorderOpacity, 0, 100);
+        SelectionBorderWidthSlider.Value = Math.Clamp(style.BorderThickness, 0, 6);
+        SelectionCornerRadiusSlider.Value = Math.Clamp(style.CornerRadius, 0, 24);
+        SelectionDashedCheckBox.IsChecked = style.DashedBorder;
+    }
+
+    private SelectionStyle BuildSelectionStyleFromUi()
+    {
+        var baseStyle = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
+        var fillRgb = SelectionStyle.ParseHexRgb(SelectionFillColorBox.Text, WpfColor.FromRgb(0x00, 0x78, 0xD4));
+        var borderRgb = SelectionStyle.ParseHexRgb(SelectionBorderColorBox.Text, WpfColor.FromRgb(0x00, 0x78, 0xD4));
+
+        return new SelectionStyle
+        {
+            Id = "custom",
+            Name = $"{baseStyle.Name} (Custom)",
+            FillColor = $"#{fillRgb.R:X2}{fillRgb.G:X2}{fillRgb.B:X2}",
+            FillOpacity = (int)SelectionFillOpacitySlider.Value,
+            BorderColor = $"#{borderRgb.R:X2}{borderRgb.G:X2}{borderRgb.B:X2}",
+            BorderOpacity = (int)SelectionBorderOpacitySlider.Value,
+            BorderThickness = SelectionBorderWidthSlider.Value,
+            CornerRadius = SelectionCornerRadiusSlider.Value,
+            DashedBorder = SelectionDashedCheckBox.IsChecked == true
+        };
+    }
+
+    private void UpdateSelectionPreview()
+    {
+        if (!IsInitialized || SelectionPreviewRect is null)
+            return;
+
+        var style = _isCustomSelectionStyle
+            ? BuildSelectionStyleFromUi()
+            : ((SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0]);
+
+        SelectionPreviewRect.Fill = style.CreateFillBrush();
+        SelectionPreviewRect.Stroke = style.CreateBorderBrush();
+        SelectionPreviewRect.StrokeThickness = Math.Clamp(style.BorderThickness, 0, 6);
+        var radius = Math.Clamp(style.CornerRadius, 0, 24);
+        SelectionPreviewRect.RadiusX = radius;
+        SelectionPreviewRect.RadiusY = radius;
+        SelectionPreviewRect.StrokeDashArray = style.DashedBorder ? new DoubleCollection { 4, 3 } : null;
+    }
+
+    private void OnSelectionPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading)
+            return;
+
+        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice choice)
+        {
+            _isLoading = true;
+            try
+            {
+                _isCustomSelectionStyle = false;
+                PopulateSelectionControls(choice.Style);
+                UpdateSliderLabels();
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            UpdateSelectionPreview();
+        }
+    }
+
+    private void OnResetSelectionPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (SelectionStyleCombo.SelectedItem is not SelectionStyleChoice choice)
+            return;
+
+        _isLoading = true;
+        try
+        {
+            _isCustomSelectionStyle = false;
+            PopulateSelectionControls(choice.Style);
+            UpdateSliderLabels();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdateSelectionPreview();
+    }
+
+    private void OnSelectionDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateSliderLabels();
+        if (_isLoading)
+            return;
+
+        _isCustomSelectionStyle = true;
+        UpdateSelectionPreview();
+    }
+
+    private void OnSelectionCheckChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading)
+            return;
+
+        _isCustomSelectionStyle = true;
+        UpdateSelectionPreview();
+    }
+
+    private void OnSelectionColorTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not WpfTextBox tb)
+            return;
+
+        UpdateSwatchForBox(tb);
+
+        if (_isLoading)
+            return;
+
+        _isCustomSelectionStyle = true;
+        UpdateSelectionPreview();
     }
 
     private static void UpdateSwatch(WpfButton swatch, string colorText)
@@ -1001,7 +1176,6 @@ public partial class SettingsWindow : Window
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
         _onSave(BuildSettingsFromUi());
-        Hide();
     }
 
     private void OnRestartAsAdminClick(object sender, RoutedEventArgs e)
