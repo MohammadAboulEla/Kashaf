@@ -30,27 +30,7 @@ public sealed class SettingsService
 
             var json = File.ReadAllText(_settingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-            if (settings.TriggerVirtualKeys is null || settings.TriggerVirtualKeys.Count == 0)
-            {
-                settings.TriggerVirtualKeys = TriggerKeyHelper.FromLegacyOption(settings.TriggerKey);
-            }
-            else
-            {
-                settings.TriggerVirtualKeys = settings.TriggerVirtualKeys
-                    .Select(TriggerKeyHelper.NormalizeVk)
-                    .Distinct()
-                    .ToList();
-            }
-
-            settings.ScopedApps = settings.ScopedApps is null
-                ? []
-                : settings.ScopedApps
-                    .Select(a => a?.Trim() ?? string.Empty)
-                    .Where(a => a.Length > 0)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-            return settings;
+            return Normalize(settings);
         }
         catch (Exception ex)
         {
@@ -78,5 +58,47 @@ public sealed class SettingsService
         var tmpPath = _settingsPath + ".tmp";
         File.WriteAllText(tmpPath, json);
         File.Move(tmpPath, _settingsPath, overwrite: true);
+    }
+
+    public static void ExportTo(string filePath, AppSettings settings)
+    {
+        var json = JsonSerializer.Serialize(settings, JsonOptions);
+        File.WriteAllText(filePath, json);
+    }
+
+    public static AppSettings ImportFrom(string filePath)
+    {
+        var json = File.ReadAllText(filePath);
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
+            ?? throw new InvalidDataException("Invalid settings file.");
+        return Normalize(settings);
+    }
+
+    private static AppSettings Normalize(AppSettings settings)
+    {
+        if (settings.TriggerVirtualKeys is null || settings.TriggerVirtualKeys.Count == 0)
+        {
+            settings.TriggerVirtualKeys = TriggerKeyHelper.FromLegacyOption(settings.TriggerKey);
+        }
+        else
+        {
+            settings.TriggerVirtualKeys = settings.TriggerVirtualKeys
+                .Select(TriggerKeyHelper.NormalizeVk)
+                .Distinct()
+                .ToList();
+        }
+
+        settings.ScopedApps = settings.ScopedApps is null
+            ? []
+            : settings.ScopedApps
+                .Select(a => a?.Trim() ?? string.Empty)
+                .Where(a => a.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+        settings.SavedWidgetThemes ??= [];
+        settings.SavedSelectionStyles ??= [];
+        settings.CollapsedSections ??= [];
+        return settings;
     }
 }

@@ -252,6 +252,7 @@ public partial class App : WpfApp
         _popupWindow?.SetExcludeFromCapture(excludeFromCapture);
         _overlayWindow?.ApplyStyle(selectionStyle);
         _popupWindow?.SetMaxWidth(settings.PopupMaxWidth);
+        _popupWindow?.SetCoverSelectedArea(settings.CoverSelectedArea);
         _popupWindow?.ConfigureAutoHideOnMouseMove(settings.AutoHideOnMouseMove, settings.AutoHideMouseDistance);
         _popupWindow?.ApplyAppearance(
             theme,
@@ -259,7 +260,8 @@ public partial class App : WpfApp
             settings.PopupFontSize,
             settings.PopupFontWeight,
             settings.ShowOriginalText,
-            settings.ShowWidgetShadow);
+            settings.ShowWidgetShadow,
+            settings.PopupLineHeight);
 
         if (GoogleFontService.IsGoogleFont(settings.PopupFontFamily) &&
             !GoogleFontService.HasCachedFont(settings.PopupFontFamily))
@@ -285,7 +287,8 @@ public partial class App : WpfApp
                             _settings.PopupFontSize,
                             _settings.PopupFontWeight,
                             _settings.ShowOriginalText,
-                            _settings.ShowWidgetShadow);
+                            _settings.ShowWidgetShadow,
+                            _settings.PopupLineHeight);
                     }
                 });
             }

@@ -41,7 +41,8 @@ public partial class TranslationWidgetCard : WpfUserControl
         int fontSize,
         string fontWeight,
         bool showOriginalText,
-        bool showShadow)
+        bool showShadow,
+        double lineHeightMultiplier = 1.35)
     {
         CardBorder.Background = ParseBrush(theme.Background, WpfBrushes.Black);
         CardBorder.BorderBrush = ParseBrush(theme.BorderBrush, WpfBrushes.Gray);
@@ -106,17 +107,28 @@ public partial class TranslationWidgetCard : WpfUserControl
         TranslatedTextBlock.FontFamily = GoogleFontService.ResolveFontFamily(fontFamily);
         TranslatedTextBlock.FontSize = clampedSize;
         TranslatedTextBlock.FontWeight = ParseFontWeight(fontWeight);
-        TranslatedTextBlock.LineHeight = double.NaN;
+        TranslatedTextBlock.LineHeight = Math.Round(clampedSize * Math.Clamp(lineHeightMultiplier, 1.0, 2.2));
         TranslatedTextBlock.Padding = (!showOriginalText && !_showActionButtons)
             ? new Thickness(0, 2, 0, 0)
             : new Thickness(0);
+    }
+
+    public Thickness CardOuterMargin => CardBorder.Margin;
+
+    public void SetMinimumCardSize(double minWidth, double minHeight)
+    {
+        CardBorder.MinWidth = Math.Max(0, minWidth);
+        CardBorder.MinHeight = Math.Max(0, minHeight);
+        ContentGrid.VerticalAlignment = (minWidth > 0 || minHeight > 0)
+            ? VerticalAlignment.Center
+            : VerticalAlignment.Top;
     }
 
     public void SetContent(string sourceText, string translatedText, bool isRtl, bool canRefresh, bool showClose = true)
     {
         SourceTextBlock.Text = sourceText;
         TranslatedTextBlock.FlowDirection = isRtl ? WpfFlowDirection.RightToLeft : WpfFlowDirection.LeftToRight;
-        TranslatedTextBlock.Text = translatedText;
+        TranslatedTextBlock.Text = isRtl ? AnchorRtlLines(translatedText) : translatedText;
 
         RefreshButton.IsEnabled = canRefresh;
         RefreshButton.Opacity = canRefresh ? 1.0 : 0.45;
@@ -135,6 +147,22 @@ public partial class TranslationWidgetCard : WpfUserControl
     {
         e.Handled = true;
         CloseClicked?.Invoke();
+    }
+
+    private static string AnchorRtlLines(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+
+        const char rlm = '\u200F';
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            if (line.Length > 0 && line[^1] != rlm)
+                lines[i] = line + rlm;
+        }
+        return string.Join("\n", lines);
     }
 
     private static WpfFontWeight ParseFontWeight(string? weight)

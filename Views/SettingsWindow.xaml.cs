@@ -330,6 +330,8 @@ public partial class SettingsWindow : Window
                 ?? "Medium";
 
             FontSizeSlider.Value = Math.Clamp(settings.PopupFontSize, 12, 28);
+            LineHeightSlider.Value = Math.Clamp(settings.PopupLineHeight, 1.0, 2.2);
+            CoverSelectedAreaCheckBox.IsChecked = settings.CoverSelectedArea;
 
             ShowOriginalCheckBox.IsChecked = settings.ShowOriginalText;
             ShowShadowCheckBox.IsChecked = settings.ShowWidgetShadow;
@@ -562,6 +564,13 @@ public partial class SettingsWindow : Window
         UpdateSelectionPreview();
     }
 
+    private void OnLineHeightChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateSliderLabels();
+        if (!_isLoading)
+            UpdatePreview();
+    }
+
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isLoading)
@@ -594,17 +603,26 @@ public partial class SettingsWindow : Window
 
     private void OnSaveWidgetPresetClick(object sender, RoutedEventArgs e)
     {
-        var defaultName = $"Custom {_savedWidgetThemes.Count + 1}";
+        var currentSaved = _savedWidgetThemes.FirstOrDefault(
+            t => string.Equals(t.Id, _lastWidgetPresetId, StringComparison.OrdinalIgnoreCase));
+        var defaultName = currentSaved?.Name ?? $"Custom {_savedWidgetThemes.Count + 1}";
         var name = PromptPresetName("Save Widget Preset", defaultName);
         if (string.IsNullOrWhiteSpace(name))
             return;
 
+        var existingIdx = _savedWidgetThemes.FindIndex(
+            t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
         var custom = BuildThemeFromDesignUi() with
         {
-            Id = $"user-{Guid.NewGuid():N}"[..16],
+            Id = existingIdx >= 0 ? _savedWidgetThemes[existingIdx].Id : $"user-{Guid.NewGuid():N}"[..16],
             Name = name
         };
-        _savedWidgetThemes.Add(custom);
+
+        if (existingIdx >= 0)
+            _savedWidgetThemes[existingIdx] = custom;
+        else
+            _savedWidgetThemes.Add(custom);
+
         _isCustomTheme = false;
         _lastWidgetPresetId = custom.Id;
 
@@ -834,6 +852,9 @@ public partial class SettingsWindow : Window
         if (FontSizeValueText is not null)
             FontSizeValueText.Text = $"{(int)FontSizeSlider.Value} pt";
 
+        if (LineHeightValueText is not null)
+            LineHeightValueText.Text = $"{LineHeightSlider.Value:0.00}x";
+
         if (CornerRadiusValueText is not null)
             CornerRadiusValueText.Text = $"{(int)CornerRadiusSlider.Value} px";
 
@@ -883,13 +904,14 @@ public partial class SettingsWindow : Window
         var fontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI";
         var fontWeight = FontWeightCombo.SelectedItem as string ?? "Medium";
         var fontSize = (int)FontSizeSlider.Value;
+        var lineHeight = LineHeightSlider.Value;
         var showOriginal = ShowOriginalCheckBox.IsChecked != false;
         var showShadow = ShowShadowCheckBox.IsChecked != false;
         var targetLang = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
         var isRtl = RtlLanguages.Contains(targetLang);
 
         PreviewCard.MaxWidth = MaxWidthSlider.Value;
-        PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow);
+        PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow, lineHeight);
         if (isRtl)
             PreviewCard.SetContent("Adventure", "مغامرة", isRtl: true, canRefresh: true);
         else
@@ -934,8 +956,10 @@ public partial class SettingsWindow : Window
             SavedSelectionStyles = [.. _savedSelectionStyles],
             PopupMaxWidth = (int)MaxWidthSlider.Value,
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
+            CoverSelectedArea = CoverSelectedAreaCheckBox.IsChecked == true,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
             PopupFontSize = (int)FontSizeSlider.Value,
+            PopupLineHeight = Math.Round(LineHeightSlider.Value, 2),
             PopupFontWeight = FontWeightCombo.SelectedItem as string ?? "Medium",
             ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
             ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false,
@@ -1147,17 +1171,26 @@ public partial class SettingsWindow : Window
 
     private void OnSaveSelectionPresetClick(object sender, RoutedEventArgs e)
     {
-        var defaultName = $"Custom {_savedSelectionStyles.Count + 1}";
+        var currentSaved = _savedSelectionStyles.FirstOrDefault(
+            s => string.Equals(s.Id, _lastSelectionPresetId, StringComparison.OrdinalIgnoreCase));
+        var defaultName = currentSaved?.Name ?? $"Custom {_savedSelectionStyles.Count + 1}";
         var name = PromptPresetName("Save Selection Preset", defaultName);
         if (string.IsNullOrWhiteSpace(name))
             return;
 
+        var existingIdx = _savedSelectionStyles.FindIndex(
+            s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
         var custom = BuildSelectionStyleFromUi() with
         {
-            Id = $"user-{Guid.NewGuid():N}"[..16],
+            Id = existingIdx >= 0 ? _savedSelectionStyles[existingIdx].Id : $"user-{Guid.NewGuid():N}"[..16],
             Name = name
         };
-        _savedSelectionStyles.Add(custom);
+
+        if (existingIdx >= 0)
+            _savedSelectionStyles[existingIdx] = custom;
+        else
+            _savedSelectionStyles.Add(custom);
+
         _isCustomSelectionStyle = false;
         _lastSelectionPresetId = custom.Id;
 
@@ -1510,6 +1543,54 @@ public partial class SettingsWindow : Window
             }
         }
         return (14, 10);
+    }
+
+    private void OnExportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export Kashaf Settings",
+            Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+            FileName = "kashaf-settings.json",
+            DefaultExt = ".json"
+        };
+
+        if (dlg.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var current = BuildSettingsFromUi();
+            SettingsService.ExportTo(dlg.FileName, current);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, $"Failed to export settings: {ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnImportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import Kashaf Settings",
+            Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+            DefaultExt = ".json"
+        };
+
+        if (dlg.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var imported = SettingsService.ImportFrom(dlg.FileName);
+            LoadFromSettings(imported);
+            _onSave(imported);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, $"Failed to import settings: {ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)

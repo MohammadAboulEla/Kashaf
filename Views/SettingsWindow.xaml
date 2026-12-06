@@ -357,7 +357,7 @@
                                   Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
 
-                                <Grid Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="115" />
                                         <ColumnDefinition Width="*" />
@@ -365,6 +365,11 @@
                                     <TextBlock Text="Popup Position" VerticalAlignment="Center" />
                                     <ComboBox x:Name="PopupPositionCombo" Grid.Column="1" />
                                 </Grid>
+
+                                <CheckBox x:Name="CoverSelectedAreaCheckBox"
+                                          Margin="0,0,0,8"
+                                          Content="Cover selected area completely"
+                                          ToolTip="Expands the widget to cover the entire selected region so the original text underneath is hidden." />
 
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -514,6 +519,22 @@
                                               Grid.ColumnSpan="2"
                                               Content="Start minimized to tray" />
                                 </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0"
+                                            Content="Export Settings..."
+                                            Padding="10,5"
+                                            Click="OnExportSettingsClick" />
+                                    <Button Grid.Column="2"
+                                            Content="Import Settings..."
+                                            Padding="10,5"
+                                            Click="OnImportSettingsClick" />
+                                </Grid>
                             </StackPanel>
                         </Expander>
                     </StackPanel>
@@ -628,6 +649,28 @@
                                                 VerticalAlignment="Center"
                                                 ValueChanged="OnFontSizeChanged" />
                                         <TextBlock x:Name="FontSizeValueText"
+                                                   Grid.Column="2"
+                                                   FontSize="11.5"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="48" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Line Spacing" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
+                                        <Slider x:Name="LineHeightSlider"
+                                                Grid.Column="1"
+                                                Minimum="1.0"
+                                                Maximum="2.2"
+                                                TickFrequency="0.05"
+                                                IsSnapToTickEnabled="True"
+                                                VerticalAlignment="Center"
+                                                ValueChanged="OnLineHeightChanged" />
+                                        <TextBlock x:Name="LineHeightValueText"
                                                    Grid.Column="2"
                                                    FontSize="11.5"
                                                    HorizontalAlignment="Right"

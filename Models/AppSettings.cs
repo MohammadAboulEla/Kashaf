@@ -72,10 +72,12 @@ public sealed class AppSettings
     public int PopupMaxWidth { get; set; } = 420;
     public string PopupFontFamily { get; set; } = "Segoe UI";
     public int PopupFontSize { get; set; } = 17;
+    public double PopupLineHeight { get; set; } = 1.35;
     public string PopupFontWeight { get; set; } = "Medium";
     public bool ShowOriginalText { get; set; } = true;
     public bool ShowWidgetShadow { get; set; } = true;
     public PopupPositionOption PopupPosition { get; set; } = PopupPositionOption.CenterOverSelection;
+    public bool CoverSelectedArea { get; set; } = false;
     public bool AutoHideOnMouseMove { get; set; } = false;
     public int AutoHideMouseDistance { get; set; } = 180;
     public TargetScopeMode AppScopeMode { get; set; } = TargetScopeMode.AllApps;

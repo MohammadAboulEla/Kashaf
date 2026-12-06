@@ -65,6 +65,8 @@ public partial class TranslationPopupWindow : Window
     private bool _autoHideOnMouseMove;
     private int _autoHideMouseDistance = 180;
     private bool _excludeFromCapture;
+    private int _configuredMaxWidth = 420;
+    private bool _coverSelectedArea;
     private Drawing.Point _cursorAtShow;
     private bool _mouseMovedSinceShow;
     private bool _hasResult;
@@ -154,7 +156,13 @@ public partial class TranslationPopupWindow : Window
 
     public void SetMaxWidth(int maxWidth)
     {
-        MaxWidth = Math.Clamp(maxWidth, 240, 800);
+        _configuredMaxWidth = Math.Clamp(maxWidth, 240, 800);
+        MaxWidth = _configuredMaxWidth;
+    }
+
+    public void SetCoverSelectedArea(bool cover)
+    {
+        _coverSelectedArea = cover;
     }
 
     private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -173,9 +181,10 @@ public partial class TranslationPopupWindow : Window
         int fontSize,
         string fontWeight,
         bool showOriginalText,
-        bool showShadow)
+        bool showShadow,
+        double lineHeightMultiplier = 1.35)
     {
-        WidgetCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginalText, showShadow);
+        WidgetCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginalText, showShadow, lineHeightMultiplier);
     }
 
     public void SetPlacement(
@@ -208,7 +217,7 @@ public partial class TranslationPopupWindow : Window
         _durationSeconds = durationSeconds;
         _hasResult = true;
 
-        var isRtl = RtlLanguages.Contains(targetLang);
+        var isRtl = IsRtlLanguage(targetLang);
         WidgetCard.SetContent(sourceText, translatedText, isRtl, canRefresh: true);
 
         UpdateLayout();
@@ -252,13 +261,33 @@ public partial class TranslationPopupWindow : Window
             var selCenterX = (selTopLeft.X + selBottomRight.X) / 2.0;
             var selCenterY = (selTopLeft.Y + selBottomRight.Y) / 2.0;
 
+            if (_coverSelectedArea && _hasResult)
+            {
+                var selWidthDip = Math.Max(0, selBottomRight.X - selTopLeft.X);
+                var selHeightDip = Math.Max(0, selBottomRight.Y - selTopLeft.Y);
+                WidgetCard.SetMinimumCardSize(selWidthDip, selHeightDip);
+                var margin = WidgetCard.CardOuterMargin;
+                MaxWidth = Math.Max(_configuredMaxWidth, selWidthDip + margin.Left + margin.Right);
+                UpdateLayout();
+            }
+            else
+            {
+                WidgetCard.SetMinimumCardSize(0, 0);
+                MaxWidth = _configuredMaxWidth;
+                UpdateLayout();
+            }
+
             var workTopLeft = m.Transform(new System.Windows.Point(workArea.Left, workArea.Top));
             var workBottomRight = m.Transform(new System.Windows.Point(workArea.Right, workArea.Bottom));
 
             double targetLeft;
             double targetTop;
 
-            switch (_popupPosition)
+            var effectivePosition = (_coverSelectedArea && _hasResult)
+                ? PopupPositionOption.CenterOverSelection
+                : _popupPosition;
+
+            switch (effectivePosition)
             {
                 case PopupPositionOption.TopRightAtEndPoint:
                     targetLeft = endDip.X - ActualWidth + 10;
@@ -316,6 +345,16 @@ public partial class TranslationPopupWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+
+    private static bool IsRtlLanguage(string? lang)
+    {
+        if (string.IsNullOrWhiteSpace(lang))
+            return false;
+
+        var dashIdx = lang.IndexOf('-');
+        var baseLang = dashIdx > 0 ? lang[..dashIdx] : lang;
+        return RtlLanguages.Contains(baseLang);
     }
 
     private void RestartAutoHide()

@@ -38,7 +38,7 @@
             Background="#F2202225"
             BorderBrush="#33FFFFFF"
             BorderThickness="1">
-        <Grid>
+        <Grid x:Name="ContentGrid">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -104,7 +104,8 @@
                            Foreground="#FFFFFFFF"
                            FontSize="17"
                            FontWeight="Medium"
-                           TextWrapping="Wrap" />
+                           TextWrapping="Wrap"
+                           LineStackingStrategy="BlockLineHeight" />
             </StackPanel>
         </Grid>
     </Border>
