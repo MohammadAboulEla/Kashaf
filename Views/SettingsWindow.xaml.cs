@@ -25,14 +25,14 @@ public partial class SettingsWindow : Window
         public override string ToString() => DisplayName;
     }
 
-    private sealed record ThemeChoice(WidgetTheme Theme)
+    private sealed record ThemeChoice(WidgetTheme Theme, bool IsSavedCustom = false, bool IsUnsavedCustom = false)
     {
-        public override string ToString() => Theme.Name;
+        public override string ToString() => IsUnsavedCustom ? "Custom" : Theme.Name;
     }
 
-    private sealed record SelectionStyleChoice(SelectionStyle Style)
+    private sealed record SelectionStyleChoice(SelectionStyle Style, bool IsSavedCustom = false, bool IsUnsavedCustom = false)
     {
-        public override string ToString() => Style.Name;
+        public override string ToString() => IsUnsavedCustom ? "Custom" : Style.Name;
     }
 
     private sealed record PositionChoice(PopupPositionOption Option, string DisplayName)
@@ -129,6 +129,10 @@ public partial class SettingsWindow : Window
     private bool _isRecording;
     private bool _isCustomTheme;
     private bool _isCustomSelectionStyle;
+    private List<WidgetTheme> _savedWidgetThemes = [];
+    private List<SelectionStyle> _savedSelectionStyles = [];
+    private string _lastWidgetPresetId = "midnight";
+    private string _lastSelectionPresetId = "ocean-blue";
     private Rect? _lastNormalBounds;
     private List<int> _selectedTriggerKeys = [TriggerKeyHelper.VK_SHIFT];
     private readonly HashSet<int> _recordingHeldKeys = [];
@@ -286,31 +290,25 @@ public partial class SettingsWindow : Window
             AutoHideMouseDistanceSlider.Value = Math.Clamp(settings.AutoHideMouseDistance, 60, 600);
             AutoHideDistancePanel.IsEnabled = settings.AutoHideOnMouseMove;
 
-            var themeChoices = WidgetThemeRegistry.GetAllThemes()
-                .Select(t => new ThemeChoice(t))
-                .ToList();
-            WidgetStyleCombo.ItemsSource = themeChoices;
-            var selectedThemeChoice = themeChoices.FirstOrDefault(
-                x => string.Equals(x.Theme.Id, settings.WidgetStyleId, StringComparison.OrdinalIgnoreCase))
-                ?? themeChoices[0];
-            WidgetStyleCombo.SelectedItem = selectedThemeChoice;
-
+            _savedWidgetThemes = settings.SavedWidgetThemes?.ToList() ?? [];
             _isCustomTheme = settings.CustomTheme is not null;
-            var activeTheme = settings.CustomTheme ?? selectedThemeChoice.Theme;
+            _lastWidgetPresetId = string.IsNullOrWhiteSpace(settings.WidgetStyleId) ? "midnight" : settings.WidgetStyleId;
+            RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: _isCustomTheme);
+
+            var activeTheme = settings.CustomTheme
+                ?? (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme
+                ?? WidgetThemeRegistry.BuiltInThemes[0];
             MaxWidthSlider.Value = Math.Clamp(settings.PopupMaxWidth, 260, 720);
             PopulateDesignControlsFromTheme(activeTheme);
 
-            var selectionChoices = SelectionStyleRegistry.BuiltInStyles
-                .Select(s => new SelectionStyleChoice(s))
-                .ToList();
-            SelectionStyleCombo.ItemsSource = selectionChoices;
-            var selectedSelectionChoice = selectionChoices.FirstOrDefault(
-                x => string.Equals(x.Style.Id, settings.SelectionStyleId, StringComparison.OrdinalIgnoreCase))
-                ?? selectionChoices[0];
-            SelectionStyleCombo.SelectedItem = selectedSelectionChoice;
-
+            _savedSelectionStyles = settings.SavedSelectionStyles?.ToList() ?? [];
             _isCustomSelectionStyle = settings.CustomSelectionStyle is not null;
-            var activeSelectionStyle = settings.CustomSelectionStyle ?? selectedSelectionChoice.Style;
+            _lastSelectionPresetId = string.IsNullOrWhiteSpace(settings.SelectionStyleId) ? "ocean-blue" : settings.SelectionStyleId;
+            RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: _isCustomSelectionStyle);
+
+            var activeSelectionStyle = settings.CustomSelectionStyle
+                ?? (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style
+                ?? SelectionStyleRegistry.BuiltInStyles[0];
             PopulateSelectionControls(activeSelectionStyle);
 
             PopupPositionCombo.SelectedItem = PositionChoices.FirstOrDefault(x => x.Option == settings.PopupPosition)
@@ -549,10 +547,18 @@ public partial class SettingsWindow : Window
 
         if (WidgetStyleCombo.SelectedItem is ThemeChoice choice)
         {
+            if (choice.IsUnsavedCustom)
+            {
+                UpdateWidgetPresetButtonState();
+                return;
+            }
+
             _isLoading = true;
             try
             {
                 _isCustomTheme = false;
+                _lastWidgetPresetId = choice.Theme.Id;
+                RebuildWidgetPresetCombo(choice.Theme.Id, includeUnsavedCustom: false);
                 PopulateDesignControlsFromTheme(choice.Theme);
                 UpdateSliderLabels();
             }
@@ -564,16 +570,65 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnResetPresetClick(object sender, RoutedEventArgs e)
+    private void OnSaveWidgetPresetClick(object sender, RoutedEventArgs e)
     {
-        if (WidgetStyleCombo.SelectedItem is not ThemeChoice choice)
+        var defaultName = $"Custom {_savedWidgetThemes.Count + 1}";
+        var name = PromptPresetName("Save Widget Preset", defaultName);
+        if (string.IsNullOrWhiteSpace(name))
             return;
+
+        var custom = BuildThemeFromDesignUi() with
+        {
+            Id = $"user-{Guid.NewGuid():N}"[..16],
+            Name = name
+        };
+        _savedWidgetThemes.Add(custom);
+        _isCustomTheme = false;
+        _lastWidgetPresetId = custom.Id;
+
+        _isLoading = true;
+        try
+        {
+            RebuildWidgetPresetCombo(custom.Id, includeUnsavedCustom: false);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+    }
+
+    private void OnResetOrDeleteWidgetPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (WidgetStyleCombo.SelectedItem is ThemeChoice choice && choice.IsSavedCustom)
+        {
+            _savedWidgetThemes.RemoveAll(t => string.Equals(t.Id, choice.Theme.Id, StringComparison.OrdinalIgnoreCase));
+            _isCustomTheme = false;
+            _lastWidgetPresetId = WidgetThemeRegistry.BuiltInThemes[0].Id;
+
+            _isLoading = true;
+            try
+            {
+                RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: false);
+                var fallback = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
+                PopulateDesignControlsFromTheme(fallback);
+                UpdateSliderLabels();
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            UpdatePreview();
+            return;
+        }
 
         _isLoading = true;
         try
         {
             _isCustomTheme = false;
-            PopulateDesignControlsFromTheme(choice.Theme);
+            RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: false);
+            var target = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
+            PopulateDesignControlsFromTheme(target);
             MaxWidthSlider.Value = 420;
             UpdateSliderLabels();
         }
@@ -582,7 +637,6 @@ public partial class SettingsWindow : Window
             _isLoading = false;
         }
         UpdatePreview();
-        UpdateSelectionPreview();
     }
 
     private void OnDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -591,9 +645,8 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomTheme = true;
+        EnsureUnsavedCustomWidgetSelected();
         UpdatePreview();
-        UpdateSelectionPreview();
     }
 
     private void OnDesignCheckChanged(object sender, RoutedEventArgs e)
@@ -608,9 +661,8 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomTheme = true;
+        EnsureUnsavedCustomWidgetSelected();
         UpdatePreview();
-        UpdateSelectionPreview();
     }
 
     private void OnColorTextChanged(object sender, TextChangedEventArgs e)
@@ -623,9 +675,8 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomTheme = true;
+        EnsureUnsavedCustomWidgetSelected();
         UpdatePreview();
-        UpdateSelectionPreview();
     }
 
     private void OnPickColorClick(object sender, RoutedEventArgs e)
@@ -849,10 +900,16 @@ public partial class SettingsWindow : Window
             AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true,
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
-            WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme.Id ?? "midnight",
+            WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice) is { IsUnsavedCustom: false } wt
+                ? wt.Theme.Id
+                : _lastWidgetPresetId,
             CustomTheme = _isCustomTheme ? BuildThemeFromDesignUi() : null,
-            SelectionStyleId = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style.Id ?? "ocean-blue",
+            SavedWidgetThemes = [.. _savedWidgetThemes],
+            SelectionStyleId = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice) is { IsUnsavedCustom: false } ss
+                ? ss.Style.Id
+                : _lastSelectionPresetId,
             CustomSelectionStyle = _isCustomSelectionStyle ? BuildSelectionStyleFromUi() : null,
+            SavedSelectionStyles = [.. _savedSelectionStyles],
             PopupMaxWidth = (int)MaxWidthSlider.Value,
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
@@ -1042,10 +1099,18 @@ public partial class SettingsWindow : Window
 
         if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice choice)
         {
+            if (choice.IsUnsavedCustom)
+            {
+                UpdateSelectionPresetButtonState();
+                return;
+            }
+
             _isLoading = true;
             try
             {
                 _isCustomSelectionStyle = false;
+                _lastSelectionPresetId = choice.Style.Id;
+                RebuildSelectionPresetCombo(choice.Style.Id, includeUnsavedCustom: false);
                 PopulateSelectionControls(choice.Style);
                 UpdateSliderLabels();
             }
@@ -1057,16 +1122,65 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnResetSelectionPresetClick(object sender, RoutedEventArgs e)
+    private void OnSaveSelectionPresetClick(object sender, RoutedEventArgs e)
     {
-        if (SelectionStyleCombo.SelectedItem is not SelectionStyleChoice choice)
+        var defaultName = $"Custom {_savedSelectionStyles.Count + 1}";
+        var name = PromptPresetName("Save Selection Preset", defaultName);
+        if (string.IsNullOrWhiteSpace(name))
             return;
+
+        var custom = BuildSelectionStyleFromUi() with
+        {
+            Id = $"user-{Guid.NewGuid():N}"[..16],
+            Name = name
+        };
+        _savedSelectionStyles.Add(custom);
+        _isCustomSelectionStyle = false;
+        _lastSelectionPresetId = custom.Id;
+
+        _isLoading = true;
+        try
+        {
+            RebuildSelectionPresetCombo(custom.Id, includeUnsavedCustom: false);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdateSelectionPreview();
+    }
+
+    private void OnResetOrDeleteSelectionPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice choice && choice.IsSavedCustom)
+        {
+            _savedSelectionStyles.RemoveAll(s => string.Equals(s.Id, choice.Style.Id, StringComparison.OrdinalIgnoreCase));
+            _isCustomSelectionStyle = false;
+            _lastSelectionPresetId = SelectionStyleRegistry.BuiltInStyles[0].Id;
+
+            _isLoading = true;
+            try
+            {
+                RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: false);
+                var fallback = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
+                PopulateSelectionControls(fallback);
+                UpdateSliderLabels();
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            UpdateSelectionPreview();
+            return;
+        }
 
         _isLoading = true;
         try
         {
             _isCustomSelectionStyle = false;
-            PopulateSelectionControls(choice.Style);
+            RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: false);
+            var target = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
+            PopulateSelectionControls(target);
             UpdateSliderLabels();
         }
         finally
@@ -1082,7 +1196,7 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomSelectionStyle = true;
+        EnsureUnsavedCustomSelectionSelected();
         UpdateSelectionPreview();
     }
 
@@ -1091,7 +1205,7 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomSelectionStyle = true;
+        EnsureUnsavedCustomSelectionSelected();
         UpdateSelectionPreview();
     }
 
@@ -1105,8 +1219,176 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        _isCustomSelectionStyle = true;
+        EnsureUnsavedCustomSelectionSelected();
         UpdateSelectionPreview();
+    }
+
+    private void RebuildWidgetPresetCombo(string? selectId, bool includeUnsavedCustom)
+    {
+        var choices = WidgetThemeRegistry.GetAllThemes()
+            .Select(t => new ThemeChoice(t))
+            .Concat(_savedWidgetThemes.Select(t => new ThemeChoice(t, IsSavedCustom: true)))
+            .ToList();
+
+        ThemeChoice? target = null;
+        if (includeUnsavedCustom)
+        {
+            var customChoice = new ThemeChoice(new WidgetTheme { Id = "custom", Name = "Custom" }, IsUnsavedCustom: true);
+            choices.Add(customChoice);
+            target = customChoice;
+        }
+        else
+        {
+            target = choices.FirstOrDefault(x => string.Equals(x.Theme.Id, selectId, StringComparison.OrdinalIgnoreCase))
+                ?? choices[0];
+        }
+
+        WidgetStyleCombo.ItemsSource = choices;
+        WidgetStyleCombo.SelectedItem = target;
+        UpdateWidgetPresetButtonState();
+    }
+
+    private void RebuildSelectionPresetCombo(string? selectId, bool includeUnsavedCustom)
+    {
+        var choices = SelectionStyleRegistry.BuiltInStyles
+            .Select(s => new SelectionStyleChoice(s))
+            .Concat(_savedSelectionStyles.Select(s => new SelectionStyleChoice(s, IsSavedCustom: true)))
+            .ToList();
+
+        SelectionStyleChoice? target = null;
+        if (includeUnsavedCustom)
+        {
+            var customChoice = new SelectionStyleChoice(new SelectionStyle { Id = "custom", Name = "Custom" }, IsUnsavedCustom: true);
+            choices.Add(customChoice);
+            target = customChoice;
+        }
+        else
+        {
+            target = choices.FirstOrDefault(x => string.Equals(x.Style.Id, selectId, StringComparison.OrdinalIgnoreCase))
+                ?? choices[0];
+        }
+
+        SelectionStyleCombo.ItemsSource = choices;
+        SelectionStyleCombo.SelectedItem = target;
+        UpdateSelectionPresetButtonState();
+    }
+
+    private void EnsureUnsavedCustomWidgetSelected()
+    {
+        _isCustomTheme = true;
+        if (WidgetStyleCombo.SelectedItem is ThemeChoice { IsUnsavedCustom: true })
+            return;
+
+        _isLoading = true;
+        try
+        {
+            RebuildWidgetPresetCombo(null, includeUnsavedCustom: true);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void EnsureUnsavedCustomSelectionSelected()
+    {
+        _isCustomSelectionStyle = true;
+        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice { IsUnsavedCustom: true })
+            return;
+
+        _isLoading = true;
+        try
+        {
+            RebuildSelectionPresetCombo(null, includeUnsavedCustom: true);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void UpdateWidgetPresetButtonState()
+    {
+        if (ResetOrDeleteWidgetPresetButton is null)
+            return;
+
+        ResetOrDeleteWidgetPresetButton.Content = WidgetStyleCombo.SelectedItem is ThemeChoice { IsSavedCustom: true }
+            ? "Delete"
+            : "Reset";
+    }
+
+    private void UpdateSelectionPresetButtonState()
+    {
+        if (ResetOrDeleteSelectionPresetButton is null)
+            return;
+
+        ResetOrDeleteSelectionPresetButton.Content = SelectionStyleCombo.SelectedItem is SelectionStyleChoice { IsSavedCustom: true }
+            ? "Delete"
+            : "Reset";
+    }
+
+    private string? PromptPresetName(string title, string defaultName)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            MinWidth = 300
+        };
+
+        var root = new StackPanel { Margin = new Thickness(16) };
+        root.Children.Add(new TextBlock
+        {
+            Text = "Preset name:",
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+
+        var inputBox = new WpfTextBox
+        {
+            Text = defaultName,
+            MinWidth = 260,
+            Padding = new Thickness(6, 4, 6, 4)
+        };
+        inputBox.SelectAll();
+        root.Children.Add(inputBox);
+
+        var buttons = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+
+        var cancelBtn = new WpfButton
+        {
+            Content = "Cancel",
+            IsCancel = true,
+            Padding = new Thickness(12, 5, 12, 5),
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        var okBtn = new WpfButton
+        {
+            Content = "Save",
+            IsDefault = true,
+            Padding = new Thickness(14, 5, 14, 5)
+        };
+        okBtn.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(inputBox.Text))
+                dialog.DialogResult = true;
+        };
+
+        buttons.Children.Add(cancelBtn);
+        buttons.Children.Add(okBtn);
+        root.Children.Add(buttons);
+        dialog.Content = root;
+        dialog.Loaded += (_, _) => inputBox.Focus();
+
+        return dialog.ShowDialog() == true ? inputBox.Text.Trim() : null;
     }
 
     private static void UpdateSwatch(WpfButton swatch, string colorText)

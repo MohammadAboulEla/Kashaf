@@ -83,6 +83,14 @@ public partial class TranslationWidgetCard : WpfUserControl
         RefreshButton.Background = buttonBg;
         CloseButton.Foreground = buttonFg;
 
+        var fgRgb = buttonFg is SolidColorBrush solid ? solid.Color : WpfColor.FromRgb(0xFF, 0xFF, 0xFF);
+        var hoverBrush = new SolidColorBrush(WpfColor.FromArgb(0x34, fgRgb.R, fgRgb.G, fgRgb.B));
+        hoverBrush.Freeze();
+        var pressedBrush = new SolidColorBrush(WpfColor.FromArgb(0x52, fgRgb.R, fgRgb.G, fgRgb.B));
+        pressedBrush.Freeze();
+        Resources["CardButtonHoverBrush"] = hoverBrush;
+        Resources["CardButtonPressedBrush"] = pressedBrush;
+
         var clampedSize = Math.Clamp(fontSize, 10, 36);
         TranslatedTextBlock.FontFamily = GoogleFontService.ResolveFontFamily(fontFamily);
         TranslatedTextBlock.FontSize = clampedSize;

@@ -245,8 +245,8 @@ public partial class App : WpfApp
             _trayIcon.Text = label.Length <= 63 ? label : label[..63];
         }
 
-        var theme = settings.CustomTheme ?? WidgetThemeRegistry.GetById(settings.WidgetStyleId);
-        var selectionStyle = settings.CustomSelectionStyle ?? SelectionStyleRegistry.GetById(settings.SelectionStyleId);
+        var theme = ResolveWidgetTheme(settings);
+        var selectionStyle = ResolveSelectionStyle(settings);
         var excludeFromCapture = !settings.ShowInScreenCapture;
         _overlayWindow?.SetExcludeFromCapture(excludeFromCapture);
         _popupWindow?.SetExcludeFromCapture(excludeFromCapture);
@@ -278,7 +278,7 @@ public partial class App : WpfApp
                 {
                     if (string.Equals(_settings.PopupFontFamily, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
                     {
-                        var theme = _settings.CustomTheme ?? WidgetThemeRegistry.GetById(_settings.WidgetStyleId);
+                        var theme = ResolveWidgetTheme(_settings);
                         _popupWindow?.ApplyAppearance(
                             theme,
                             _settings.PopupFontFamily,
@@ -294,6 +294,26 @@ public partial class App : WpfApp
         {
             AppLogger.LogError("App.EnsureGoogleFontAndReapplyAsync", ex);
         }
+    }
+
+    private static WidgetTheme ResolveWidgetTheme(AppSettings settings)
+    {
+        if (settings.CustomTheme is not null)
+            return settings.CustomTheme;
+
+        var saved = settings.SavedWidgetThemes?.FirstOrDefault(
+            t => string.Equals(t.Id, settings.WidgetStyleId, StringComparison.OrdinalIgnoreCase));
+        return saved ?? WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+    }
+
+    private static SelectionStyle ResolveSelectionStyle(AppSettings settings)
+    {
+        if (settings.CustomSelectionStyle is not null)
+            return settings.CustomSelectionStyle;
+
+        var saved = settings.SavedSelectionStyles?.FirstOrDefault(
+            s => string.Equals(s.Id, settings.SelectionStyleId, StringComparison.OrdinalIgnoreCase));
+        return saved ?? SelectionStyleRegistry.GetById(settings.SelectionStyleId);
     }
 
     private bool CanInitiateOrCompleteCapture()

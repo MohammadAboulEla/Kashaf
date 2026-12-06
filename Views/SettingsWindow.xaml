@@ -501,16 +501,24 @@
                                             <ColumnDefinition Width="105" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Preset Theme" VerticalAlignment="Center" />
                                         <ComboBox x:Name="WidgetStyleCombo"
                                                   Grid.Column="1"
                                                   SelectionChanged="OnPresetChanged" />
-                                        <Button Content="Reset Preset"
+                                        <Button x:Name="SaveWidgetPresetButton"
+                                                Content="Save"
                                                 Grid.Column="2"
                                                 Padding="10,4"
                                                 Margin="6,0,0,0"
-                                                Click="OnResetPresetClick" />
+                                                Click="OnSaveWidgetPresetClick" />
+                                        <Button x:Name="ResetOrDeleteWidgetPresetButton"
+                                                Content="Reset"
+                                                Grid.Column="3"
+                                                Padding="10,4"
+                                                Margin="6,0,0,0"
+                                                Click="OnResetOrDeleteWidgetPresetClick" />
                                     </Grid>
 
                                     <Grid Margin="0,0,0,6">
@@ -850,16 +858,24 @@
                                             <ColumnDefinition Width="105" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Selection Preset" VerticalAlignment="Center" />
                                         <ComboBox x:Name="SelectionStyleCombo"
                                                   Grid.Column="1"
                                                   SelectionChanged="OnSelectionPresetChanged" />
-                                        <Button Content="Reset Preset"
+                                        <Button x:Name="SaveSelectionPresetButton"
+                                                Content="Save"
                                                 Grid.Column="2"
                                                 Padding="10,4"
                                                 Margin="6,0,0,0"
-                                                Click="OnResetSelectionPresetClick" />
+                                                Click="OnSaveSelectionPresetClick" />
+                                        <Button x:Name="ResetOrDeleteSelectionPresetButton"
+                                                Content="Reset"
+                                                Grid.Column="3"
+                                                Padding="10,4"
+                                                Margin="6,0,0,0"
+                                                Click="OnResetOrDeleteSelectionPresetClick" />
                                     </Grid>
 
                                     <Grid Margin="0,0,0,8">
