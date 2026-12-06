@@ -41,10 +41,29 @@ public sealed class SettingsService
                     .Distinct()
                     .ToList();
             }
+
+            settings.ScopedApps = settings.ScopedApps is null
+                ? []
+                : settings.ScopedApps
+                    .Select(a => a?.Trim() ?? string.Empty)
+                    .Where(a => a.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
             return settings;
         }
-        catch
+        catch (Exception ex)
         {
+            AppLogger.LogError("SettingsService.Load", ex);
+            try
+            {
+                if (File.Exists(_settingsPath))
+                    File.Copy(_settingsPath, _settingsPath + ".bad", overwrite: true);
+            }
+            catch (Exception backupEx)
+            {
+                AppLogger.LogError("SettingsService.BackupBad", backupEx);
+            }
             return new AppSettings();
         }
     }

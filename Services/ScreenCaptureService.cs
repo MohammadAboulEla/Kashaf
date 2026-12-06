@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using Windows.Media.Ocr;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -53,8 +54,31 @@ public static class ScreenCaptureService
             g.CopyFromScreen(rect.Location, Drawing.Point.Empty, rect.Size, Drawing.CopyPixelOperation.SourceCopy);
         }
 
-        // Upscale small captures (e.g. single words) 2x so Windows OCR recognizes small UI fonts reliably.
-        if (rect.Width < 300 || rect.Height < 100)
+        var maxDim = (int)OcrEngine.MaxImageDimension;
+
+        // Downscale oversized captures so OcrEngine.RecognizeAsync never throws.
+        if (raw.Width > maxDim || raw.Height > maxDim)
+        {
+            var scale = Math.Min((double)maxDim / raw.Width, (double)maxDim / raw.Height);
+            var targetWidth = Math.Max(1, (int)Math.Floor(raw.Width * scale));
+            var targetHeight = Math.Max(1, (int)Math.Floor(raw.Height * scale));
+            var downscaled = new Drawing.Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppPArgb);
+            using (var g = Drawing.Graphics.FromImage(downscaled))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(raw, new Drawing.Rectangle(0, 0, targetWidth, targetHeight));
+            }
+            raw.Dispose();
+            return downscaled;
+        }
+
+        // Upscale small captures (e.g. single words or short lines) 2x so Windows OCR recognizes small UI fonts reliably.
+        var shouldUpscale = ((rect.Width < 300 && rect.Height < 200) || rect.Height < 80)
+            && rect.Width * 2 <= maxDim
+            && rect.Height * 2 <= maxDim;
+
+        if (shouldUpscale)
         {
             var upscaled = new Drawing.Bitmap(rect.Width * 2, rect.Height * 2, PixelFormat.Format32bppPArgb);
             using (var g = Drawing.Graphics.FromImage(upscaled))

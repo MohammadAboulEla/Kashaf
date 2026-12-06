@@ -59,6 +59,7 @@ public sealed class GlobalHookService : IDisposable
     private readonly LowLevelKeyboardProc _proc;
     private readonly HashSet<int> _triggerKeys = [TriggerKeyHelper.VK_SHIFT];
     private readonly HashSet<int> _pressedKeys = [];
+    private readonly List<int> _staleKeysBuffer = [];
     private IntPtr _hookId;
     private bool _isCapturing;
     private bool _cancelled;
@@ -66,10 +67,13 @@ public sealed class GlobalHookService : IDisposable
 
     public bool IsEnabled { get; set; } = true;
     public bool IsSuspended { get; set; }
+    public Func<bool>? CanStartCapture { get; set; }
+    public Func<bool>? CanCompleteCapture { get; set; }
 
     public event Action<Drawing.Point>? CaptureStarted;
     public event Action<Drawing.Point, Drawing.Point>? CaptureCompleted;
     public event Action? CaptureCancelled;
+    public event Action? EscapePressed;
 
     public GlobalHookService(Dispatcher dispatcher)
     {
@@ -126,15 +130,29 @@ public sealed class GlobalHookService : IDisposable
 
                 if (!_isCapturing)
                 {
-                    // Prune any stale keys whose key-up was missed (e.g. UAC or focus switch).
-                    _pressedKeys.RemoveWhere(k => k != vk && !IsKeyPhysicallyDown(k));
+                    if (vk == VK_ESCAPE)
+                        _dispatcher.BeginInvoke(() => EscapePressed?.Invoke());
+
+                    // Prune any stale keys whose key-up was missed (e.g. UAC or focus switch) without allocating.
+                    _staleKeysBuffer.Clear();
+                    foreach (var k in _pressedKeys)
+                    {
+                        if (k != vk && !IsKeyPhysicallyDown(k))
+                            _staleKeysBuffer.Add(k);
+                    }
+                    foreach (var stale in _staleKeysBuffer)
+                        _pressedKeys.Remove(stale);
 
                     if (_triggerKeys.Count > 0 && _pressedKeys.SetEquals(_triggerKeys))
                     {
-                        _isCapturing = true;
-                        _cancelled = false;
-                        _startPoint = GetPhysicalCursorPos();
-                        _dispatcher.BeginInvoke(() => CaptureStarted?.Invoke(_startPoint));
+                        if (CanStartCapture is null || CanStartCapture())
+                        {
+                            _isCapturing = true;
+                            _cancelled = false;
+                            var startPoint = GetPhysicalCursorPos();
+                            _startPoint = startPoint;
+                            _dispatcher.BeginInvoke(() => CaptureStarted?.Invoke(startPoint));
+                        }
                     }
                 }
                 else if ((vk == VK_ESCAPE || !_triggerKeys.Contains(vk)) && !_cancelled)
@@ -153,7 +171,7 @@ public sealed class GlobalHookService : IDisposable
                     var wasCancelled = _cancelled;
                     _cancelled = false;
 
-                    if (!wasCancelled)
+                    if (!wasCancelled && (CanCompleteCapture is null || CanCompleteCapture()))
                     {
                         var endPoint = GetPhysicalCursorPos();
                         var startPoint = _startPoint;
@@ -164,6 +182,37 @@ public sealed class GlobalHookService : IDisposable
         }
 
         return CallNextHookEx(_hookId, nCode, wParam, lParam);
+    }
+
+    public bool AreTriggerKeysPhysicallyDown()
+    {
+        if (_triggerKeys.Count == 0)
+            return false;
+
+        foreach (var vk in _triggerKeys)
+        {
+            if (!IsKeyPhysicallyDown(vk))
+                return false;
+        }
+        return true;
+    }
+
+    public void CancelActiveCapture(bool keysReleased)
+    {
+        if (!_isCapturing)
+            return;
+
+        if (keysReleased)
+        {
+            _isCapturing = false;
+            _cancelled = false;
+            _pressedKeys.Clear();
+        }
+        else
+        {
+            // Keep _isCapturing true until key-up so key-repeat does not re-trigger.
+            _cancelled = true;
+        }
     }
 
     private static bool IsKeyPhysicallyDown(int normalizedVk)

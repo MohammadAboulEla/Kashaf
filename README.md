@@ -8,6 +8,7 @@ Lightweight Windows 11 tray utility for instant on-screen OCR and translation. H
 - **Built-in Windows 11 OCR:** Uses `Windows.Media.Ocr` with zero external OCR models or heavy runtimes.
 - **Google Translate Public Endpoint:** Translates recognized text directly without API keys.
 - **Fullscreen Game Friendly:** Non-activating topmost overlay (`WS_EX_NOACTIVATE`) works over **Borderless Fullscreen** and **Windows 11 Fullscreen Optimizations** games, with one-click **Restart as Administrator** for elevated games.
+- **Game-Safe Triggering:** Optional **Require visible mouse cursor** check (prevents accidental triggers while sprinting with Shift when the cursor is hidden; disable for games with custom software cursors) and **Per-Application Scope** (`All Applications`, `Only Listed Apps`, `All Except Listed Apps`) with a 3-second **Pick** button.
 - **Customizable Widget & Live Preview:**
   - 6 built-in widget themes (**Midnight Card**, **Frosted Light**, **Gaming HUD**, **Emerald Accent**, **Minimal Pill**, **Warm Paper**)
   - System fonts + curated **Google Fonts** (`Cairo`, `Tajawal`, `Noto Sans Arabic`, `IBM Plex Sans Arabic`, `Almarai`, `Readex Pro`, `Amiri`, `Inter`, `Roboto`, `Poppins`) cached locally
@@ -31,6 +32,8 @@ Lightweight Windows 11 tray utility for instant on-screen OCR and translation. H
    - Use **Restart as Admin** if you want Ocri to work over games running as Administrator
 
 > **Note on Fullscreen Games:** Works over **Borderless Fullscreen** and **Windows 11 Fullscreen Optimizations**. Games running in **True Exclusive Fullscreen** bypass DWM and block external overlays; switch those games to **Borderless Fullscreen** in their video settings.
+>
+> **Note on Anti-Cheat & Privacy:** Some online anti-cheat systems may flag global keyboard hooks or overlays. Recognized OCR text is sent over HTTPS to Google Translate (`translate.googleapis.com`).
 
 ## Building from Source
 

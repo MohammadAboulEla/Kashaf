@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Ocri.Models;
 using Ocri.Services;
 using Ocri.Views;
@@ -17,7 +20,12 @@ public partial class App : WpfApp
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    private const string SingleInstanceMutexName = "Ocri_SingleInstance_Mutex";
+    private const string ShowSettingsEventName = "Ocri_ShowSettings_Event";
+
     private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _showSettingsEvent;
+    private CancellationTokenSource? _ipcCts;
     private readonly SettingsService _settingsService = new();
     private readonly OcrService _ocrService = new();
     private readonly TranslationService _translationService = new();
@@ -31,42 +39,95 @@ public partial class App : WpfApp
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _enableMenuItem;
     private Drawing.Icon? _appIcon;
+    private ImageSource? _wpfAppIcon;
     private CancellationTokenSource? _captureCts;
     private Drawing.Point _lastStartPoint;
     private Drawing.Point _lastEndPoint;
     private bool _hasLastCapture;
+    private string _lastOcrText = string.Empty;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DispatcherUnhandledException += (_, args) => AppLogger.LogError("App.UnhandledException", args.Exception);
 
-        _singleInstanceMutex = new Mutex(true, "Ocri_SingleInstance_Mutex", out var createdNew);
+        _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
+            try
+            {
+                using var existingEvent = EventWaitHandle.OpenExisting(ShowSettingsEventName);
+                existingEvent.Set();
+            }
+            catch
+            {
+            }
             Shutdown();
             return;
         }
 
+        _showSettingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsEventName);
+        _ipcCts = new CancellationTokenSource();
+        StartIpcListener(_showSettingsEvent, _ipcCts.Token);
+
         _settings = _settingsService.Load();
         _settings.StartWithWindows = StartupService.IsEnabled() || _settings.StartWithWindows;
 
-        _overlayWindow = new SelectionOverlayWindow();
+        _overlayWindow = new SelectionOverlayWindow
+        {
+            ValidateCapture = ValidateActiveCapture
+        };
         _popupWindow = new TranslationPopupWindow();
         _popupWindow.RefreshRequested += OnRefreshRequested;
 
         InitializeTrayIcon();
 
-        _hookService = new GlobalHookService(Dispatcher);
+        _hookService = new GlobalHookService(Dispatcher)
+        {
+            CanStartCapture = CanInitiateOrCompleteCapture,
+            CanCompleteCapture = CanInitiateOrCompleteCapture
+        };
         ApplySettingsToRuntime(_settings);
         _hookService.CaptureStarted += OnCaptureStarted;
         _hookService.CaptureCancelled += OnCaptureCancelled;
         _hookService.CaptureCompleted += OnCaptureCompleted;
+        _hookService.EscapePressed += OnGlobalEscapePressed;
         _hookService.Start();
+
+        // Warm up the OCR engine off the UI thread to reduce first-capture latency.
+        var initialOcrLang = _settings.OcrLanguage;
+        _ = Task.Run(() => _ocrService.WarmUp(initialOcrLang));
+
+        var launchedForTray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+        if (!launchedForTray && !_settings.StartMinimizedToTray)
+            OpenSettings();
+    }
+
+    private void StartIpcListener(EventWaitHandle showEvent, CancellationToken ct)
+    {
+        _ = Task.Run(() =>
+        {
+            WaitHandle[] handles = [showEvent, ct.WaitHandle];
+            while (!ct.IsCancellationRequested)
+            {
+                var signaled = WaitHandle.WaitAny(handles);
+                if (signaled == 0)
+                    Dispatcher.BeginInvoke(OpenSettings);
+                else
+                    break;
+            }
+        }, ct);
     }
 
     private void InitializeTrayIcon()
     {
         _appIcon = CreateBadgeIcon();
+        _wpfAppIcon = Imaging.CreateBitmapSourceFromHIcon(
+            _appIcon.Handle,
+            Int32Rect.Empty,
+            BitmapSizeOptions.FromEmptyOptions());
+        if (_wpfAppIcon.CanFreeze)
+            _wpfAppIcon.Freeze();
 
         var menu = new Forms.ContextMenuStrip();
         var settingsItem = new Forms.ToolStripMenuItem("Settings...")
@@ -136,7 +197,14 @@ public partial class App : WpfApp
                         _hookService.IsSuspended = isRecording;
                 },
                 RestartAsAdministrator,
-                ExitApplication);
+                ExitApplication,
+                win =>
+                {
+                    win.CaptureBoundsInto(_settings);
+                    _settingsService.Save(_settings);
+                });
+            if (_wpfAppIcon is not null)
+                _settingsWindow.Icon = _wpfAppIcon;
         }
         else
         {
@@ -174,7 +242,9 @@ public partial class App : WpfApp
             _trayIcon.Text = label.Length <= 63 ? label : label[..63];
         }
 
-        var theme = WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+        var theme = settings.CustomTheme ?? WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+        _popupWindow?.SetMaxWidth(settings.PopupMaxWidth);
+        _popupWindow?.ConfigureAutoHideOnMouseMove(settings.AutoHideOnMouseMove, settings.AutoHideMouseDistance);
         _popupWindow?.ApplyAppearance(
             theme,
             settings.PopupFontFamily,
@@ -200,7 +270,7 @@ public partial class App : WpfApp
                 {
                     if (string.Equals(_settings.PopupFontFamily, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
                     {
-                        var theme = WidgetThemeRegistry.GetById(_settings.WidgetStyleId);
+                        var theme = _settings.CustomTheme ?? WidgetThemeRegistry.GetById(_settings.WidgetStyleId);
                         _popupWindow?.ApplyAppearance(
                             theme,
                             _settings.PopupFontFamily,
@@ -212,9 +282,44 @@ public partial class App : WpfApp
                 });
             }
         }
-        catch
+        catch (Exception ex)
         {
+            AppLogger.LogError("App.EnsureGoogleFontAndReapplyAsync", ex);
         }
+    }
+
+    private bool CanInitiateOrCompleteCapture()
+    {
+        if (!ForegroundAppService.IsForegroundAppAllowed(_settings.AppScopeMode, _settings.ScopedApps))
+            return false;
+
+        if (_settings.RequireVisibleCursor && !CursorVisibilityService.IsCursorVisible())
+            return false;
+
+        return true;
+    }
+
+    private bool ValidateActiveCapture()
+    {
+        if (_hookService is not null && !_hookService.AreTriggerKeysPhysicallyDown())
+        {
+            _hookService.CancelActiveCapture(keysReleased: true);
+            return false;
+        }
+
+        if (!CanInitiateOrCompleteCapture())
+        {
+            _hookService?.CancelActiveCapture(keysReleased: false);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void OnGlobalEscapePressed()
+    {
+        if (_popupWindow?.IsVisible == true)
+            _popupWindow.Dismiss();
     }
 
     private void OnCaptureStarted(Drawing.Point startPoint)
@@ -229,28 +334,51 @@ public partial class App : WpfApp
 
     private async void OnCaptureCompleted(Drawing.Point startPoint, Drawing.Point endPoint)
     {
-        _overlayWindow?.StopTracking();
+        try
+        {
+            _overlayWindow?.StopTracking();
 
-        var dx = endPoint.X - startPoint.X;
-        var dy = endPoint.Y - startPoint.Y;
-        var distance = Math.Sqrt((double)dx * dx + (double)dy * dy);
-        if (distance < _settings.MinDragDistance)
-            return;
+            var dx = endPoint.X - startPoint.X;
+            var dy = endPoint.Y - startPoint.Y;
+            var distance = Math.Sqrt((double)dx * dx + (double)dy * dy);
+            if (distance < _settings.MinDragDistance)
+                return;
 
-        _lastStartPoint = startPoint;
-        _lastEndPoint = endPoint;
-        _hasLastCapture = true;
+            _lastStartPoint = startPoint;
+            _lastEndPoint = endPoint;
+            _hasLastCapture = true;
 
-        await ExecuteCaptureAsync(startPoint, endPoint);
+            await ExecuteCaptureAsync(startPoint, endPoint);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.OnCaptureCompleted", ex);
+        }
     }
 
     private async void OnRefreshRequested()
     {
-        if (!_hasLastCapture)
-            return;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_lastOcrText))
+            {
+                _captureCts?.Cancel();
+                _captureCts?.Dispose();
+                _captureCts = new CancellationTokenSource();
+                await TranslateAndShowAsync(_lastOcrText, _lastEndPoint, _captureCts.Token, bypassCache: true);
+                return;
+            }
 
-        _popupWindow?.Hide();
-        await ExecuteCaptureAsync(_lastStartPoint, _lastEndPoint);
+            if (!_hasLastCapture)
+                return;
+
+            _popupWindow?.Hide();
+            await ExecuteCaptureAsync(_lastStartPoint, _lastEndPoint);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.OnRefreshRequested", ex);
+        }
     }
 
     private async Task ExecuteCaptureAsync(Drawing.Point startPoint, Drawing.Point endPoint)
@@ -262,8 +390,11 @@ public partial class App : WpfApp
 
         try
         {
-            // Give DWM a moment to clear the selection/popup overlay before capturing the screen.
-            await Task.Delay(25, ct);
+            _popupWindow?.Hide();
+
+            // Wait for DWM only when either window is not excluded from capture.
+            if (_overlayWindow?.IsExcludedFromCapture != true || _popupWindow?.IsExcludedFromCapture != true)
+                await Task.Delay(25, ct);
 
             var rect = ScreenCaptureService.ComputeCaptureRect(startPoint, endPoint);
             if (rect.Width <= 0 || rect.Height <= 0)
@@ -271,25 +402,56 @@ public partial class App : WpfApp
 
             _popupWindow?.SetPlacement(startPoint, endPoint, rect, _settings.PopupPosition);
 
-            using var bitmap = ScreenCaptureService.CaptureRegion(rect);
-            var ocrText = await _ocrService.RecognizeAsync(bitmap, _settings.OcrLanguage);
+            using var softwareBitmap = await Task.Run(() =>
+            {
+                using var bitmap = ScreenCaptureService.CaptureRegion(rect);
+                return OcrService.ToSoftwareBitmap(bitmap);
+            }, ct);
+
+            var ocrText = await _ocrService.RecognizeAsync(softwareBitmap, _settings.OcrLanguage);
 
             if (ct.IsCancellationRequested)
                 return;
 
             if (string.IsNullOrWhiteSpace(ocrText))
             {
+                _lastOcrText = string.Empty;
                 _popupWindow?.ShowError(endPoint, "Ocri", "No text detected in selected region.", _settings.PopupDurationSeconds);
                 return;
             }
 
+            _lastOcrText = ocrText;
+            await TranslateAndShowAsync(ocrText, endPoint, ct);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.ExecuteCaptureAsync", ex);
+            try
+            {
+                _popupWindow?.ShowError(endPoint, "Ocri", $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+            }
+            catch (Exception uiEx)
+            {
+                AppLogger.LogError("App.ExecuteCaptureAsync.ShowError", uiEx);
+            }
+        }
+    }
+
+    private async Task TranslateAndShowAsync(string ocrText, Drawing.Point endPoint, CancellationToken ct, bool bypassCache = false)
+    {
+        try
+        {
             _popupWindow?.ShowLoading(endPoint, ocrText, _settings.PopupDurationSeconds);
 
             var (translated, _) = await _translationService.TranslateAsync(
                 ocrText,
                 _settings.TargetLanguage,
                 "auto",
-                ct);
+                ct,
+                bypassCache);
 
             if (ct.IsCancellationRequested)
                 return;
@@ -303,14 +465,44 @@ public partial class App : WpfApp
             _popupWindow?.ShowResult(ocrText, translated, _settings.TargetLanguage, _settings.PopupDurationSeconds);
 
             if (_settings.AutoCopyTranslation)
-                WpfClipboard.SetText(translated);
+                await TryCopyToClipboardAsync(translated, ct);
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
-            _popupWindow?.ShowError(endPoint, "Ocri", $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+            AppLogger.LogError("App.TranslateAndShowAsync", ex);
+            try
+            {
+                _popupWindow?.ShowError(endPoint, ocrText, $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+            }
+            catch (Exception uiEx)
+            {
+                AppLogger.LogError("App.TranslateAndShowAsync.ShowError", uiEx);
+            }
+        }
+    }
+
+    private static async Task TryCopyToClipboardAsync(string text, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                WpfClipboard.SetText(text);
+                return;
+            }
+            catch (COMException ex) when (attempt == 0)
+            {
+                AppLogger.LogError("App.TryCopyToClipboardAsync.Retry", ex);
+                await Task.Delay(30, ct);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("App.TryCopyToClipboardAsync", ex);
+                return;
+            }
         }
     }
 
@@ -370,12 +562,17 @@ public partial class App : WpfApp
     {
         try
         {
+            _settingsWindow?.CaptureBoundsInto(_settings);
             _settingsService.Save(_settings);
         }
-        catch
+        catch (Exception ex)
         {
+            AppLogger.LogError("App.ExitApplication.SaveSettings", ex);
         }
 
+        _ipcCts?.Cancel();
+        _ipcCts?.Dispose();
+        _showSettingsEvent?.Dispose();
         _captureCts?.Cancel();
         _captureCts?.Dispose();
         _hookService?.Dispose();

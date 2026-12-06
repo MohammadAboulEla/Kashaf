@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using Ocri.Services;
 
 namespace Ocri.Models;
 
@@ -134,34 +135,55 @@ public static class WidgetThemeRegistry
         }
     ];
 
+    private static readonly Lock CacheLock = new();
+    private static IReadOnlyList<WidgetTheme>? _cachedThemes;
+    private static bool _cachedFileExisted;
+    private static DateTime _cachedLastWriteUtc;
+
     public static IReadOnlyList<WidgetTheme> GetAllThemes()
     {
-        var merged = BuiltInThemes.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var customPath = Path.Combine(appData, "Ocri", "themes.json");
+        var exists = File.Exists(customPath);
+        var lastWriteUtc = exists ? File.GetLastWriteTimeUtc(customPath) : DateTime.MinValue;
 
-        try
+        lock (CacheLock)
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var customPath = Path.Combine(appData, "Ocri", "themes.json");
-            if (File.Exists(customPath))
+            if (_cachedThemes is not null &&
+                _cachedFileExisted == exists &&
+                _cachedLastWriteUtc == lastWriteUtc)
             {
-                var json = File.ReadAllText(customPath);
-                var customThemes = JsonSerializer.Deserialize<List<WidgetTheme>>(json, JsonOptions);
-                if (customThemes is not null)
+                return _cachedThemes;
+            }
+
+            var merged = BuiltInThemes.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                if (exists)
                 {
-                    foreach (var theme in customThemes)
+                    var json = File.ReadAllText(customPath);
+                    var customThemes = JsonSerializer.Deserialize<List<WidgetTheme>>(json, JsonOptions);
+                    if (customThemes is not null)
                     {
-                        if (!string.IsNullOrWhiteSpace(theme.Id))
-                            merged[theme.Id] = theme;
+                        foreach (var theme in customThemes)
+                        {
+                            if (!string.IsNullOrWhiteSpace(theme.Id))
+                                merged[theme.Id] = theme;
+                        }
                     }
                 }
             }
-        }
-        catch
-        {
-            // Ignore malformed custom themes.json and fall back to built-in presets.
-        }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("WidgetThemeRegistry.GetAllThemes", ex);
+            }
 
-        return merged.Values.ToList();
+            _cachedThemes = merged.Values.ToList();
+            _cachedFileExisted = exists;
+            _cachedLastWriteUtc = lastWriteUtc;
+            return _cachedThemes;
+        }
     }
 
     public static WidgetTheme GetById(string? id)

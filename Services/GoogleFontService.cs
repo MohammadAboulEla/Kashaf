@@ -29,7 +29,12 @@ public static partial class GoogleFontService
         Timeout = TimeSpan.FromSeconds(12)
     };
 
+    private const string CompleteMarker = ".complete";
+
     private static readonly ConcurrentDictionary<string, WpfFontFamily> LoadedCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> DownloadLocks =
         new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly string FontsRootDir = Path.Combine(
@@ -57,7 +62,9 @@ public static partial class GoogleFontService
             return false;
 
         var dir = GetFontDir(fontName);
-        return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.ttf").Any();
+        return Directory.Exists(dir)
+            && File.Exists(Path.Combine(dir, CompleteMarker))
+            && Directory.EnumerateFiles(dir, "*.ttf").Any();
     }
 
     public static WpfFontFamily ResolveFontFamily(string? fontName)
@@ -107,57 +114,94 @@ public static partial class GoogleFontService
         if (HasCachedFont(fontName))
             return true;
 
-        var encoded = Uri.EscapeDataString(fontName);
-        string[] candidateUrls =
-        [
-            $"https://fonts.googleapis.com/css?family={encoded}:300,400,500,600,700,800&subset=arabic,latin",
-            $"https://fonts.googleapis.com/css?family={encoded}:400,700&subset=arabic,latin",
-            $"https://fonts.googleapis.com/css?family={encoded}&subset=arabic,latin"
-        ];
-
-        string? css = null;
-        foreach (var url in candidateUrls)
+        var gate = DownloadLocks.GetOrAdd(fontName, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
         {
-            ct.ThrowIfCancellationRequested();
+            if (HasCachedFont(fontName))
+                return true;
+
+            var encoded = Uri.EscapeDataString(fontName);
+            string[] candidateUrls =
+            [
+                $"https://fonts.googleapis.com/css?family={encoded}:300,400,500,600,700,800&subset=arabic,latin",
+                $"https://fonts.googleapis.com/css?family={encoded}:400,700&subset=arabic,latin",
+                $"https://fonts.googleapis.com/css?family={encoded}&subset=arabic,latin"
+            ];
+
+            string? css = null;
+            foreach (var url in candidateUrls)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    css = await Http.GetStringAsync(url, ct);
+                    if (!string.IsNullOrWhiteSpace(css) && TtfUrlRegex().IsMatch(css))
+                        break;
+                }
+                catch (HttpRequestException ex)
+                {
+                    AppLogger.LogError($"GoogleFontService.FetchCss({fontName})", ex);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(css))
+                return false;
+
+            var urls = TtfUrlRegex()
+                .Matches(css)
+                .Select(m => m.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (urls.Count == 0)
+                return false;
+
+            var dir = GetFontDir(fontName);
+            var stagingDir = $"{dir}.tmp_{Guid.NewGuid():N}";
+            Directory.CreateDirectory(stagingDir);
+
             try
             {
-                css = await Http.GetStringAsync(url, ct);
-                if (!string.IsNullOrWhiteSpace(css) && TtfUrlRegex().IsMatch(css))
-                    break;
+                var safeName = SanitizeFileName(fontName);
+                var items = urls.Select((ttfUrl, idx) => (ttfUrl, idx)).ToList();
+
+                await Parallel.ForEachAsync(
+                    items,
+                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+                    async (item, token) =>
+                    {
+                        var bytes = await Http.GetByteArrayAsync(item.ttfUrl, token);
+                        var targetFile = Path.Combine(stagingDir, $"{safeName}_{item.idx}.ttf");
+                        await File.WriteAllBytesAsync(targetFile, bytes, token);
+                    });
+
+                await File.WriteAllTextAsync(Path.Combine(stagingDir, CompleteMarker), string.Empty, ct);
+
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+
+                Directory.Move(stagingDir, dir);
+                LoadedCache.TryRemove(fontName, out _);
+                return true;
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                AppLogger.LogError($"GoogleFontService.EnsureDownloadedAsync({fontName})", ex);
+                throw;
+            }
+            finally
+            {
+                if (Directory.Exists(stagingDir))
+                {
+                    try { Directory.Delete(stagingDir, recursive: true); } catch { }
+                }
             }
         }
-
-        if (string.IsNullOrWhiteSpace(css))
-            return false;
-
-        var urls = TtfUrlRegex()
-            .Matches(css)
-            .Select(m => m.Value)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        if (urls.Count == 0)
-            return false;
-
-        var dir = GetFontDir(fontName);
-        Directory.CreateDirectory(dir);
-
-        var downloaded = 0;
-        var index = 0;
-        foreach (var ttfUrl in urls)
+        finally
         {
-            ct.ThrowIfCancellationRequested();
-            var bytes = await Http.GetByteArrayAsync(ttfUrl, ct);
-            var targetFile = Path.Combine(dir, $"{SanitizeFileName(fontName)}_{index++}.ttf");
-            await File.WriteAllBytesAsync(targetFile, bytes, ct);
-            downloaded++;
+            gate.Release();
         }
-
-        LoadedCache.TryRemove(fontName, out _);
-        return downloaded > 0;
     }
 
     private static string GetFontDir(string fontName) =>

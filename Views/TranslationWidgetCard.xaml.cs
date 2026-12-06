@@ -53,10 +53,12 @@ public partial class TranslationWidgetCard : WpfUserControl
             _shadowEffect.Opacity = theme.ShadowOpacity;
             _shadowEffect.BlurRadius = theme.ShadowBlur;
             CardBorder.Effect = _shadowEffect;
+            CardBorder.Margin = new Thickness(Math.Ceiling(theme.ShadowBlur + _shadowEffect.ShadowDepth));
         }
         else
         {
             CardBorder.Effect = null;
+            CardBorder.Margin = new Thickness(0);
         }
 
         if (!string.IsNullOrWhiteSpace(theme.AccentBarBrush))

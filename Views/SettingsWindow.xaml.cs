@@ -1,11 +1,20 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Ocri.Models;
 using Ocri.Services;
+using Forms = System.Windows.Forms;
+using WpfButton = System.Windows.Controls.Button;
+using WpfColor = System.Windows.Media.Color;
+using WpfColorConverter = System.Windows.Media.ColorConverter;
 using WpfFonts = System.Windows.Media.Fonts;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+using WpfTextBox = System.Windows.Controls.TextBox;
 
 namespace Ocri.Views;
 
@@ -26,6 +35,11 @@ public partial class SettingsWindow : Window
         public override string ToString() => DisplayName;
     }
 
+    private sealed record AppScopeChoice(TargetScopeMode Mode, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
     private sealed record FontChoice(string Name, bool IsGoogleFont)
     {
         public override string ToString() => IsGoogleFont ? $"{Name} (Google Font)" : Name;
@@ -40,6 +54,13 @@ public partial class SettingsWindow : Window
         new(PopupPositionOption.StartPoint, "Near Start Point"),
         new(PopupPositionOption.AboveSelection, "Above Selected Area"),
         new(PopupPositionOption.BelowSelection, "Below Selected Area")
+    ];
+
+    private static readonly AppScopeChoice[] AppScopeChoices =
+    [
+        new(TargetScopeMode.AllApps, "All Applications"),
+        new(TargetScopeMode.OnlyListed, "Only Listed Apps"),
+        new(TargetScopeMode.AllExcept, "All Except Listed Apps")
     ];
 
     private static readonly string[] FontWeightsList =
@@ -72,17 +93,22 @@ public partial class SettingsWindow : Window
     };
 
     private bool _allowClose;
-    private bool _isLoading;
+    private bool _isLoading = true;
     private bool _isRecording;
+    private bool _isCustomTheme;
+    private Rect? _lastNormalBounds;
     private List<int> _selectedTriggerKeys = [TriggerKeyHelper.VK_SHIFT];
     private readonly HashSet<int> _recordingHeldKeys = [];
     private List<int> _recordingPeakKeys = [];
     private CancellationTokenSource? _fontDownloadCts;
+    private DispatcherTimer? _pickAppTimer;
+    private int _pickCountdownSeconds;
 
     private readonly Action<AppSettings> _onSave;
     private readonly Action<bool> _onRecordingChanged;
     private readonly Action _onRestartAsAdmin;
     private readonly Action _onQuit;
+    private readonly Action<SettingsWindow>? _onHidden;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -90,7 +116,8 @@ public partial class SettingsWindow : Window
         Action<AppSettings> onSave,
         Action<bool> onRecordingChanged,
         Action onRestartAsAdmin,
-        Action onQuit)
+        Action onQuit,
+        Action<SettingsWindow>? onHidden = null)
     {
         InitializeComponent();
 
@@ -98,6 +125,7 @@ public partial class SettingsWindow : Window
         _onRecordingChanged = onRecordingChanged;
         _onRestartAsAdmin = onRestartAsAdmin;
         _onQuit = onQuit;
+        _onHidden = onHidden;
 
         if (ElevationService.IsAdministrator())
         {
@@ -108,6 +136,7 @@ public partial class SettingsWindow : Window
         TargetLanguageCombo.ItemsSource = TargetLanguages;
         PopupPositionCombo.ItemsSource = PositionChoices;
         FontWeightCombo.ItemsSource = FontWeightsList;
+        AppScopeModeCombo.ItemsSource = AppScopeChoices;
 
         var ocrChoices = ocrLanguages
             .Select(l => new LanguageChoice(l.Tag, $"{l.DisplayName} ({l.Tag})"))
@@ -129,7 +158,58 @@ public partial class SettingsWindow : Window
             .ToList();
         FontFamilyCombo.ItemsSource = fontChoices;
 
+        ApplySavedBounds(currentSettings);
         LoadFromSettings(currentSettings);
+    }
+
+    public void ApplySavedBounds(AppSettings settings)
+    {
+        if (settings.SettingsWindowWidth is { } w && w >= MinWidth)
+            Width = w;
+        if (settings.SettingsWindowHeight is { } h && h >= MinHeight)
+            Height = h;
+
+        if (settings.SettingsWindowLeft is { } left && settings.SettingsWindowTop is { } top)
+        {
+            var vLeft = SystemParameters.VirtualScreenLeft;
+            var vTop = SystemParameters.VirtualScreenTop;
+            var vRight = vLeft + SystemParameters.VirtualScreenWidth;
+            var vBottom = vTop + SystemParameters.VirtualScreenHeight;
+
+            if (left + 80 > vLeft && left < vRight - 80 && top >= vTop && top < vBottom - 40)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = left;
+                Top = top;
+                _lastNormalBounds = new Rect(left, top, Width, Height);
+            }
+        }
+    }
+
+    public void CaptureBoundsInto(AppSettings settings)
+    {
+        var rect = _lastNormalBounds ?? (WindowState == WindowState.Normal
+            ? new Rect(Left, Top, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height)
+            : RestoreBounds);
+
+        if (rect.Width >= MinWidth && rect.Height >= MinHeight &&
+            !double.IsNaN(rect.Left) && !double.IsNaN(rect.Top))
+        {
+            settings.SettingsWindowLeft = rect.Left;
+            settings.SettingsWindowTop = rect.Top;
+            settings.SettingsWindowWidth = rect.Width;
+            settings.SettingsWindowHeight = rect.Height;
+        }
+    }
+
+    private void OnWindowBoundsChanged(object? sender, EventArgs e)
+    {
+        if (IsLoaded && IsVisible && WindowState == WindowState.Normal &&
+            ActualWidth >= MinWidth && ActualHeight >= MinHeight &&
+            !double.IsNaN(Left) && !double.IsNaN(Top))
+        {
+            _lastNormalBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
+        }
     }
 
     public void LoadFromSettings(AppSettings settings)
@@ -157,13 +237,23 @@ public partial class SettingsWindow : Window
             MinDragSlider.Value = Math.Clamp(settings.MinDragDistance, 8, 60);
             PopupDurationSlider.Value = Math.Clamp(settings.PopupDurationSeconds, 0, 30);
 
+            AutoHideMouseMoveCheckBox.IsChecked = settings.AutoHideOnMouseMove;
+            AutoHideMouseDistanceSlider.Value = Math.Clamp(settings.AutoHideMouseDistance, 60, 600);
+            AutoHideDistancePanel.IsEnabled = settings.AutoHideOnMouseMove;
+
             var themeChoices = WidgetThemeRegistry.GetAllThemes()
                 .Select(t => new ThemeChoice(t))
                 .ToList();
             WidgetStyleCombo.ItemsSource = themeChoices;
-            WidgetStyleCombo.SelectedItem = themeChoices.FirstOrDefault(
+            var selectedThemeChoice = themeChoices.FirstOrDefault(
                 x => string.Equals(x.Theme.Id, settings.WidgetStyleId, StringComparison.OrdinalIgnoreCase))
                 ?? themeChoices[0];
+            WidgetStyleCombo.SelectedItem = selectedThemeChoice;
+
+            _isCustomTheme = settings.CustomTheme is not null;
+            var activeTheme = settings.CustomTheme ?? selectedThemeChoice.Theme;
+            MaxWidthSlider.Value = Math.Clamp(settings.PopupMaxWidth, 260, 720);
+            PopulateDesignControlsFromTheme(activeTheme);
 
             PopupPositionCombo.SelectedItem = PositionChoices.FirstOrDefault(x => x.Option == settings.PopupPosition)
                 ?? PositionChoices[0];
@@ -182,8 +272,18 @@ public partial class SettingsWindow : Window
 
             ShowOriginalCheckBox.IsChecked = settings.ShowOriginalText;
             ShowShadowCheckBox.IsChecked = settings.ShowWidgetShadow;
+            ShadowOptionsPanel.IsEnabled = settings.ShowWidgetShadow;
             AutoCopyCheckBox.IsChecked = settings.AutoCopyTranslation;
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
+            StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
+            RequireVisibleCursorCheckBox.IsChecked = settings.RequireVisibleCursor;
+
+            AppScopeModeCombo.SelectedItem = AppScopeChoices.FirstOrDefault(x => x.Mode == settings.AppScopeMode)
+                ?? AppScopeChoices[0];
+            ScopedAppsListBox.Items.Clear();
+            foreach (var app in settings.ScopedApps)
+                ScopedAppsListBox.Items.Add(app);
+            UpdateScopedAppsPanelState();
 
             FontStatusText.Visibility = Visibility.Collapsed;
             UpdateSliderLabels();
@@ -199,9 +299,82 @@ public partial class SettingsWindow : Window
     public void ForceClose()
     {
         _fontDownloadCts?.Cancel();
+        StopPickAppTimer();
         CancelRecording();
         _allowClose = true;
         Close();
+    }
+
+    private void PopulateDesignControlsFromTheme(WidgetTheme theme)
+    {
+        CornerRadiusSlider.Value = Math.Clamp(theme.CornerRadius, 0, 32);
+        BorderWidthSlider.Value = Math.Clamp(theme.BorderThickness, 0, 6);
+
+        var (padH, padV) = ParsePadding(theme.Padding);
+        PaddingHSlider.Value = Math.Clamp(padH, 4, 32);
+        PaddingVSlider.Value = Math.Clamp(padV, 2, 24);
+
+        var bgColor = ParseWpfColor(theme.Background, WpfColor.FromArgb(0xF2, 0x20, 0x22, 0x25));
+        BgOpacitySlider.Value = Math.Clamp(Math.Round(bgColor.A / 255.0 * 100.0), 20, 100);
+        BgColorBox.Text = $"#{bgColor.R:X2}{bgColor.G:X2}{bgColor.B:X2}";
+        UpdateSwatch(BgColorSwatch, BgColorBox.Text);
+
+        BorderColorBox.Text = theme.BorderBrush;
+        UpdateSwatch(BorderColorSwatch, theme.BorderBrush);
+
+        TranslationColorBox.Text = theme.TranslationForeground;
+        UpdateSwatch(TranslationColorSwatch, theme.TranslationForeground);
+
+        SourceColorBox.Text = theme.SourceForeground;
+        UpdateSwatch(SourceColorSwatch, theme.SourceForeground);
+
+        ButtonFgColorBox.Text = theme.ButtonForeground;
+        UpdateSwatch(ButtonFgColorSwatch, theme.ButtonForeground);
+
+        ButtonBgColorBox.Text = theme.ButtonBackground;
+        UpdateSwatch(ButtonBgColorSwatch, theme.ButtonBackground);
+
+        ShowAccentBarCheckBox.IsChecked = !string.IsNullOrWhiteSpace(theme.AccentBarBrush);
+        var accent = string.IsNullOrWhiteSpace(theme.AccentBarBrush) ? "#FF00D4FF" : theme.AccentBarBrush;
+        AccentColorBox.Text = accent;
+        AccentColorBox.IsEnabled = ShowAccentBarCheckBox.IsChecked == true;
+        AccentColorSwatch.IsEnabled = ShowAccentBarCheckBox.IsChecked == true;
+        UpdateSwatch(AccentColorSwatch, accent);
+
+        ShadowBlurSlider.Value = Math.Clamp(theme.ShadowBlur, 0, 32);
+        ShadowOpacitySlider.Value = Math.Clamp(Math.Round(theme.ShadowOpacity * 100.0), 0, 100);
+    }
+
+    private WidgetTheme BuildThemeFromDesignUi()
+    {
+        var baseTheme = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
+
+        var bgRgb = ParseWpfColor(BgColorBox.Text, WpfColor.FromRgb(0x20, 0x22, 0x25));
+        var bgAlpha = (byte)Math.Clamp(Math.Round(BgOpacitySlider.Value / 100.0 * 255.0), 51, 255);
+        var bgHex = $"#{bgAlpha:X2}{bgRgb.R:X2}{bgRgb.G:X2}{bgRgb.B:X2}";
+
+        var padH = (int)PaddingHSlider.Value;
+        var padV = (int)PaddingVSlider.Value;
+
+        return new WidgetTheme
+        {
+            Id = "custom",
+            Name = $"{baseTheme.Name} (Custom)",
+            Background = bgHex,
+            BorderBrush = NormalizeHex(BorderColorBox.Text, baseTheme.BorderBrush),
+            BorderThickness = BorderWidthSlider.Value,
+            CornerRadius = CornerRadiusSlider.Value,
+            SourceForeground = NormalizeHex(SourceColorBox.Text, baseTheme.SourceForeground),
+            TranslationForeground = NormalizeHex(TranslationColorBox.Text, baseTheme.TranslationForeground),
+            ButtonForeground = NormalizeHex(ButtonFgColorBox.Text, baseTheme.ButtonForeground),
+            ButtonBackground = NormalizeHex(ButtonBgColorBox.Text, baseTheme.ButtonBackground),
+            AccentBarBrush = ShowAccentBarCheckBox.IsChecked == true
+                ? NormalizeHex(AccentColorBox.Text, "#FF00D4FF")
+                : null,
+            Padding = $"{padH},{padV}",
+            ShadowOpacity = ShadowOpacitySlider.Value / 100.0,
+            ShadowBlur = ShadowBlurSlider.Value
+        };
     }
 
     private void OnRecordShortcutClick(object sender, RoutedEventArgs e)
@@ -293,11 +466,142 @@ public partial class SettingsWindow : Window
 
     private void OnPopupDurationChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
 
+    private void OnAutoHideMouseMoveChanged(object sender, RoutedEventArgs e)
+    {
+        if (AutoHideDistancePanel is not null)
+            AutoHideDistancePanel.IsEnabled = AutoHideMouseMoveCheckBox.IsChecked == true;
+    }
+
+    private void OnAutoHideDistanceChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
+
     private void OnFontSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         UpdateSliderLabels();
         if (!_isLoading)
             UpdatePreview();
+    }
+
+    private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading)
+            return;
+
+        if (WidgetStyleCombo.SelectedItem is ThemeChoice choice)
+        {
+            _isLoading = true;
+            try
+            {
+                _isCustomTheme = false;
+                PopulateDesignControlsFromTheme(choice.Theme);
+                UpdateSliderLabels();
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            UpdatePreview();
+        }
+    }
+
+    private void OnResetPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (WidgetStyleCombo.SelectedItem is not ThemeChoice choice)
+            return;
+
+        _isLoading = true;
+        try
+        {
+            _isCustomTheme = false;
+            PopulateDesignControlsFromTheme(choice.Theme);
+            MaxWidthSlider.Value = 420;
+            UpdateSliderLabels();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+    }
+
+    private void OnDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateSliderLabels();
+        if (_isLoading)
+            return;
+
+        _isCustomTheme = true;
+        UpdatePreview();
+    }
+
+    private void OnDesignCheckChanged(object sender, RoutedEventArgs e)
+    {
+        if (AccentColorBox is not null && AccentColorSwatch is not null)
+        {
+            var enabled = ShowAccentBarCheckBox.IsChecked == true;
+            AccentColorBox.IsEnabled = enabled;
+            AccentColorSwatch.IsEnabled = enabled;
+        }
+
+        if (_isLoading)
+            return;
+
+        _isCustomTheme = true;
+        UpdatePreview();
+    }
+
+    private void OnColorTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not WpfTextBox tb)
+            return;
+
+        UpdateSwatchForBox(tb);
+
+        if (_isLoading)
+            return;
+
+        _isCustomTheme = true;
+        UpdatePreview();
+    }
+
+    private void OnPickColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not WpfButton btn || btn.Tag is not string tag)
+            return;
+
+        var targetBox = tag switch
+        {
+            "Bg" => BgColorBox,
+            "Border" => BorderColorBox,
+            "Translation" => TranslationColorBox,
+            "Source" => SourceColorBox,
+            "ButtonFg" => ButtonFgColorBox,
+            "ButtonBg" => ButtonBgColorBox,
+            "Accent" => AccentColorBox,
+            _ => null
+        };
+        if (targetBox is null)
+            return;
+
+        var current = ParseWpfColor(targetBox.Text, WpfColor.FromRgb(0x20, 0x22, 0x25));
+        using var dlg = new Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.Color.FromArgb(current.A, current.R, current.G, current.B)
+        };
+
+        if (dlg.ShowDialog() != Forms.DialogResult.OK)
+            return;
+
+        if (tag == "Bg")
+        {
+            targetBox.Text = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+        }
+        else
+        {
+            // Preserve existing alpha if the user had an #AARRGGBB value.
+            var alpha = current.A == 0 ? (byte)255 : current.A;
+            targetBox.Text = $"#{alpha:X2}{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+        }
     }
 
     private void OnAppearanceChanged(object sender, SelectionChangedEventArgs e)
@@ -308,6 +612,15 @@ public partial class SettingsWindow : Window
 
     private void OnCheckPreviewChanged(object sender, RoutedEventArgs e)
     {
+        if (!_isLoading)
+            UpdatePreview();
+    }
+
+    private void OnShadowCheckChanged(object sender, RoutedEventArgs e)
+    {
+        if (ShadowOptionsPanel is not null)
+            ShadowOptionsPanel.IsEnabled = ShowShadowCheckBox.IsChecked != false;
+
         if (!_isLoading)
             UpdatePreview();
     }
@@ -360,6 +673,9 @@ public partial class SettingsWindow : Window
 
     private void UpdateSliderLabels()
     {
+        if (!IsInitialized)
+            return;
+
         if (MinDragValueText is not null)
             MinDragValueText.Text = $"{(int)MinDragSlider.Value} px";
 
@@ -369,16 +685,46 @@ public partial class SettingsWindow : Window
             PopupDurationValueText.Text = sec == 0 ? "Manual" : $"{sec} s";
         }
 
+        if (AutoHideMouseDistanceValueText is not null)
+            AutoHideMouseDistanceValueText.Text = $"{(int)AutoHideMouseDistanceSlider.Value} px";
+
         if (FontSizeValueText is not null)
             FontSizeValueText.Text = $"{(int)FontSizeSlider.Value} pt";
+
+        if (CornerRadiusValueText is not null)
+            CornerRadiusValueText.Text = $"{(int)CornerRadiusSlider.Value} px";
+
+        if (BorderWidthValueText is not null)
+            BorderWidthValueText.Text = $"{BorderWidthSlider.Value:0.#} px";
+
+        if (MaxWidthValueText is not null)
+            MaxWidthValueText.Text = $"{(int)MaxWidthSlider.Value} px";
+
+        if (PaddingHValueText is not null)
+            PaddingHValueText.Text = $"{(int)PaddingHSlider.Value} px";
+
+        if (PaddingVValueText is not null)
+            PaddingVValueText.Text = $"{(int)PaddingVSlider.Value} px";
+
+        if (BgOpacityValueText is not null)
+            BgOpacityValueText.Text = $"{(int)BgOpacitySlider.Value}%";
+
+        if (ShadowBlurValueText is not null)
+            ShadowBlurValueText.Text = $"{(int)ShadowBlurSlider.Value} px";
+
+        if (ShadowOpacityValueText is not null)
+            ShadowOpacityValueText.Text = $"{(int)ShadowOpacitySlider.Value}%";
     }
 
     private void UpdatePreview()
     {
-        if (PreviewCard is null)
+        if (!IsInitialized || PreviewCard is null)
             return;
 
-        var theme = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
+        var theme = _isCustomTheme
+            ? BuildThemeFromDesignUi()
+            : ((WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0]);
+
         var fontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI";
         var fontWeight = FontWeightCombo.SelectedItem as string ?? "Medium";
         var fontSize = (int)FontSizeSlider.Value;
@@ -387,6 +733,7 @@ public partial class SettingsWindow : Window
         var targetLang = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
         var isRtl = RtlLanguages.Contains(targetLang);
 
+        PreviewCard.MaxWidth = MaxWidthSlider.Value;
         PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow);
         if (isRtl)
             PreviewCard.SetContent("Adventure", "مغامرة", isRtl: true, canRefresh: true);
@@ -397,7 +744,7 @@ public partial class SettingsWindow : Window
     private AppSettings BuildSettingsFromUi()
     {
         CancelRecording();
-        return new AppSettings
+        var settings = new AppSettings
         {
             IsEnabled = EnabledCheckBox.IsChecked == true,
             TriggerVirtualKeys = _selectedTriggerKeys.Count > 0 ? [.. _selectedTriggerKeys] : [TriggerKeyHelper.VK_SHIFT],
@@ -405,16 +752,184 @@ public partial class SettingsWindow : Window
             TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar",
             MinDragDistance = (int)MinDragSlider.Value,
             PopupDurationSeconds = (int)PopupDurationSlider.Value,
+            AutoHideOnMouseMove = AutoHideMouseMoveCheckBox.IsChecked == true,
+            AutoHideMouseDistance = (int)AutoHideMouseDistanceSlider.Value,
             AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true,
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
+            StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
             WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme.Id ?? "midnight",
+            CustomTheme = _isCustomTheme ? BuildThemeFromDesignUi() : null,
+            PopupMaxWidth = (int)MaxWidthSlider.Value,
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
             PopupFontSize = (int)FontSizeSlider.Value,
             PopupFontWeight = FontWeightCombo.SelectedItem as string ?? "Medium",
             ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
-            ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false
+            ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false,
+            RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false,
+            AppScopeMode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps,
+            ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList()
         };
+        CaptureBoundsInto(settings);
+        return settings;
+    }
+
+    private void OnAppScopeModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateScopedAppsPanelState();
+    }
+
+    private void UpdateScopedAppsPanelState()
+    {
+        if (ScopedAppsPanel is null)
+            return;
+
+        var mode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps;
+        ScopedAppsPanel.IsEnabled = mode != TargetScopeMode.AllApps;
+    }
+
+    private void OnAddAppClick(object sender, RoutedEventArgs e)
+    {
+        AddScopedApp(AppNameTextBox.Text);
+        AppNameTextBox.Clear();
+    }
+
+    private void OnRemoveAppClick(object sender, RoutedEventArgs e)
+    {
+        if (ScopedAppsListBox.SelectedItem is string selected)
+            ScopedAppsListBox.Items.Remove(selected);
+    }
+
+    private void OnPickAppClick(object sender, RoutedEventArgs e)
+    {
+        if (_pickAppTimer is not null)
+        {
+            StopPickAppTimer();
+            return;
+        }
+
+        _pickCountdownSeconds = 3;
+        PickAppButton.Content = $"Switch ({_pickCountdownSeconds}s)";
+
+        _pickAppTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _pickAppTimer.Tick += (_, _) =>
+        {
+            _pickCountdownSeconds--;
+            if (_pickCountdownSeconds > 0)
+            {
+                PickAppButton.Content = $"Switch ({_pickCountdownSeconds}s)";
+                return;
+            }
+
+            StopPickAppTimer();
+            var exe = ForegroundAppService.GetForegroundExeName();
+            var selfExe = $"{Process.GetCurrentProcess().ProcessName}.exe";
+            if (!string.IsNullOrWhiteSpace(exe) && !string.Equals(exe, selfExe, StringComparison.OrdinalIgnoreCase))
+                AddScopedApp(exe);
+        };
+        _pickAppTimer.Start();
+    }
+
+    private void StopPickAppTimer()
+    {
+        if (_pickAppTimer is not null)
+        {
+            _pickAppTimer.Stop();
+            _pickAppTimer = null;
+        }
+        PickAppButton.Content = "Pick (3s)";
+    }
+
+    private void AddScopedApp(string? rawName)
+    {
+        var name = rawName?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        foreach (string existing in ScopedAppsListBox.Items)
+        {
+            if (string.Equals(existing, name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+
+        ScopedAppsListBox.Items.Add(name);
+    }
+
+    private void UpdateSwatchForBox(WpfTextBox tb)
+    {
+        if (tb == BgColorBox) UpdateSwatch(BgColorSwatch, tb.Text);
+        else if (tb == BorderColorBox) UpdateSwatch(BorderColorSwatch, tb.Text);
+        else if (tb == TranslationColorBox) UpdateSwatch(TranslationColorSwatch, tb.Text);
+        else if (tb == SourceColorBox) UpdateSwatch(SourceColorSwatch, tb.Text);
+        else if (tb == ButtonFgColorBox) UpdateSwatch(ButtonFgColorSwatch, tb.Text);
+        else if (tb == ButtonBgColorBox) UpdateSwatch(ButtonBgColorSwatch, tb.Text);
+        else if (tb == AccentColorBox) UpdateSwatch(AccentColorSwatch, tb.Text);
+    }
+
+    private static void UpdateSwatch(WpfButton swatch, string colorText)
+    {
+        try
+        {
+            if (WpfColorConverter.ConvertFromString(colorText) is WpfColor color)
+            {
+                swatch.Background = new SolidColorBrush(color);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static WpfColor ParseWpfColor(string? text, WpfColor fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            try
+            {
+                if (WpfColorConverter.ConvertFromString(text.Trim()) is WpfColor c)
+                    return c;
+            }
+            catch
+            {
+            }
+        }
+        return fallback;
+    }
+
+    private static string NormalizeHex(string? text, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            try
+            {
+                if (WpfColorConverter.ConvertFromString(text.Trim()) is WpfColor c)
+                    return $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+            }
+            catch
+            {
+            }
+        }
+        return fallback;
+    }
+
+    private static (double H, double V) ParsePadding(string? padding)
+    {
+        if (!string.IsNullOrWhiteSpace(padding))
+        {
+            var parts = padding.Split(',');
+            if (parts.Length >= 2 &&
+                double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var h) &&
+                double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+            {
+                return (h, v);
+            }
+            if (parts.Length == 1 &&
+                double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var single))
+            {
+                return (single, single);
+            }
+        }
+        return (14, 10);
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
@@ -439,9 +954,11 @@ public partial class SettingsWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        StopPickAppTimer();
         CancelRecording();
         if (!_allowClose)
         {
+            _onHidden?.Invoke(this);
             e.Cancel = true;
             Hide();
         }

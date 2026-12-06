@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Ocri.Models;
+using Ocri.Services;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -17,6 +18,7 @@ public partial class TranslationPopupWindow : Window
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int MA_NOACTIVATE = 3;
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private const uint SWP_NOSIZE = 0x0001;
@@ -34,13 +36,35 @@ public partial class TranslationPopupWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
     private static readonly HashSet<string> RtlLanguages = new(StringComparer.OrdinalIgnoreCase)
     {
         "ar", "he", "fa", "ur"
     };
 
     private readonly DispatcherTimer _autoHideTimer;
+    private readonly DispatcherTimer _mouseAwayTimer;
     private int _durationSeconds = 6;
+    private bool _autoHideOnMouseMove;
+    private int _autoHideMouseDistance = 180;
+    private Drawing.Point _cursorAtShow;
+    private bool _mouseMovedSinceShow;
     private bool _hasResult;
     private Drawing.Point _lastAnchor;
     private Drawing.Point _startPoint;
@@ -48,16 +72,25 @@ public partial class TranslationPopupWindow : Window
     private Drawing.Rectangle _selectionRect;
     private PopupPositionOption _popupPosition = PopupPositionOption.EndPoint;
 
+    public bool IsExcludedFromCapture { get; private set; }
+
     public event Action? RefreshRequested;
 
     public TranslationPopupWindow()
     {
         InitializeComponent();
 
+        _mouseAwayTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(50)
+        };
+        _mouseAwayTimer.Tick += OnMouseAwayTick;
+
         _autoHideTimer = new DispatcherTimer();
         _autoHideTimer.Tick += (_, _) =>
         {
             _autoHideTimer.Stop();
+            _mouseAwayTimer.Stop();
             Hide();
         };
 
@@ -65,6 +98,7 @@ public partial class TranslationPopupWindow : Window
         WidgetCard.CloseClicked += () =>
         {
             _autoHideTimer.Stop();
+            _mouseAwayTimer.Stop();
             Hide();
         };
     }
@@ -76,6 +110,28 @@ public partial class TranslationPopupWindow : Window
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
+        IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    }
+
+    public void Dismiss()
+    {
+        _autoHideTimer.Stop();
+        _mouseAwayTimer.Stop();
+        if (IsVisible)
+            Hide();
+    }
+
+    public void ConfigureAutoHideOnMouseMove(bool enabled, int distancePx)
+    {
+        _autoHideOnMouseMove = enabled;
+        _autoHideMouseDistance = Math.Clamp(distancePx, 40, 800);
+        if (!enabled)
+            _mouseAwayTimer.Stop();
+    }
+
+    public void SetMaxWidth(int maxWidth)
+    {
+        MaxWidth = Math.Clamp(maxWidth, 240, 800);
     }
 
     private static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -120,6 +176,7 @@ public partial class TranslationPopupWindow : Window
         WidgetCard.SetContent(sourceText, "Translating...", isRtl: false, canRefresh: false);
 
         _autoHideTimer.Stop();
+        _mouseAwayTimer.Stop();
         PositionAndShow(physicalAnchor);
     }
 
@@ -134,6 +191,7 @@ public partial class TranslationPopupWindow : Window
         UpdateLayout();
         PositionAndShow(_lastAnchor);
         RestartAutoHide();
+        StartMouseAwayWatch();
     }
 
     public void ShowError(Drawing.Point physicalAnchor, string sourceText, string errorMessage, int durationSeconds)
@@ -147,6 +205,7 @@ public partial class TranslationPopupWindow : Window
         UpdateLayout();
         PositionAndShow(physicalAnchor);
         RestartAutoHide();
+        StartMouseAwayWatch();
     }
 
     private void PositionAndShow(Drawing.Point physicalAnchor)
@@ -246,13 +305,53 @@ public partial class TranslationPopupWindow : Window
         }
     }
 
+    private void StartMouseAwayWatch()
+    {
+        _mouseAwayTimer.Stop();
+        if (!_autoHideOnMouseMove)
+            return;
+
+        _cursorAtShow = GlobalHookService.GetPhysicalCursorPos();
+        _mouseMovedSinceShow = false;
+        _mouseAwayTimer.Start();
+    }
+
+    private void OnMouseAwayTick(object? sender, EventArgs e)
+    {
+        if (!IsVisible)
+        {
+            _mouseAwayTimer.Stop();
+            return;
+        }
+
+        var cursor = GlobalHookService.GetPhysicalCursorPos();
+        if (!_mouseMovedSinceShow)
+        {
+            var dxStart = cursor.X - _cursorAtShow.X;
+            var dyStart = cursor.Y - _cursorAtShow.Y;
+            if (Math.Sqrt((double)dxStart * dxStart + (double)dyStart * dyStart) < 15)
+                return;
+
+            _mouseMovedSinceShow = true;
+        }
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var wr))
+            return;
+
+        // Distance from cursor to the nearest edge of the popup rectangle (0 when inside).
+        var dx = cursor.X < wr.Left ? wr.Left - cursor.X : (cursor.X > wr.Right ? cursor.X - wr.Right : 0);
+        var dy = cursor.Y < wr.Top ? wr.Top - cursor.Y : (cursor.Y > wr.Bottom ? cursor.Y - wr.Bottom : 0);
+        var dist = Math.Sqrt((double)dx * dx + (double)dy * dy);
+
+        if (dist >= _autoHideMouseDistance)
+            Dismiss();
+    }
+
     private void OnWindowKeyDown(object sender, WpfKeyEventArgs e)
     {
         if (e.Key == Key.Escape)
-        {
-            _autoHideTimer.Stop();
-            Hide();
-        }
+            Dismiss();
     }
 
     private void OnWindowMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)

@@ -21,6 +21,13 @@ public enum PopupPositionOption
     BelowSelection
 }
 
+public enum TargetScopeMode
+{
+    AllApps,
+    OnlyListed,
+    AllExcept
+}
+
 public sealed class AppSettings
 {
     public bool IsEnabled { get; set; } = true;
@@ -32,11 +39,23 @@ public sealed class AppSettings
     public int PopupDurationSeconds { get; set; } = 6;
     public bool AutoCopyTranslation { get; set; } = false;
     public bool StartWithWindows { get; set; } = false;
+    public bool StartMinimizedToTray { get; set; } = false;
     public string WidgetStyleId { get; set; } = "midnight";
+    public WidgetTheme? CustomTheme { get; set; }
+    public int PopupMaxWidth { get; set; } = 420;
     public string PopupFontFamily { get; set; } = "Segoe UI";
     public int PopupFontSize { get; set; } = 17;
     public string PopupFontWeight { get; set; } = "Medium";
     public bool ShowOriginalText { get; set; } = true;
     public bool ShowWidgetShadow { get; set; } = true;
     public PopupPositionOption PopupPosition { get; set; } = PopupPositionOption.CenterOverSelection;
+    public bool AutoHideOnMouseMove { get; set; } = false;
+    public int AutoHideMouseDistance { get; set; } = 180;
+    public TargetScopeMode AppScopeMode { get; set; } = TargetScopeMode.AllApps;
+    public List<string> ScopedApps { get; set; } = [];
+    public bool RequireVisibleCursor { get; set; } = true;
+    public double? SettingsWindowLeft { get; set; }
+    public double? SettingsWindowTop { get; set; }
+    public double? SettingsWindowWidth { get; set; }
+    public double? SettingsWindowHeight { get; set; }
 }
