@@ -261,7 +261,7 @@ public partial class TranslationPopupWindow : Window
             var selCenterX = (selTopLeft.X + selBottomRight.X) / 2.0;
             var selCenterY = (selTopLeft.Y + selBottomRight.Y) / 2.0;
 
-            if (_coverSelectedArea && _hasResult)
+            if (_coverSelectedArea)
             {
                 var rawLeft = Math.Min(startDip.X, endDip.X);
                 var rawTop = Math.Min(startDip.Y, endDip.Y);
@@ -288,7 +288,7 @@ public partial class TranslationPopupWindow : Window
             double targetLeft;
             double targetTop;
 
-            var effectivePosition = (_coverSelectedArea && _hasResult)
+            var effectivePosition = _coverSelectedArea
                 ? PopupPositionOption.CenterOverSelection
                 : _popupPosition;
 

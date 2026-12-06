@@ -103,7 +103,7 @@ public static class SmartColorService
 
                     var contrast = ContrastRatio(bgLum, RelativeLuminance(r, g, b));
                     var dist = Math.Abs(r - bg.R) + Math.Abs(g - bg.G) + Math.Abs(b - bg.B);
-                    if (contrast < 2.2 && dist < 85)
+                    if (contrast < 1.55 && dist < 75)
                         continue;
 
                     var key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
@@ -126,7 +126,9 @@ public static class SmartColorService
                     (int)(bestFg.SumG / bestFg.Count),
                     (int)(bestFg.SumB / bestFg.Count));
 
-                if (ContrastRatio(bgLum, RelativeLuminance(fg.R, fg.G, fg.B)) < 4.0)
+                var fgContrast = ContrastRatio(bgLum, RelativeLuminance(fg.R, fg.G, fg.B));
+                var fgDist = Math.Abs(fg.R - bg.R) + Math.Abs(fg.G - bg.G) + Math.Abs(fg.B - bg.B);
+                if (fgContrast < 1.55 && fgDist < 80)
                     fg = bgLum > 0.45 ? Drawing.Color.FromArgb(0x1C, 0x1C, 0x1C) : Drawing.Color.FromArgb(0xF5, 0xF5, 0xF5);
             }
             else
