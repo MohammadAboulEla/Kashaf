@@ -1,0 +1,28 @@
+# .NET build & publish outputs
+bin/
+obj/
+publish/
+*.nupkg
+*.snupkg
+
+# Visual Studio & Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# VS Code
+.vscode/
+
+# Logs & test results
+*.log
+TestResults/
+
+# Windows & OS temp files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
