@@ -17,6 +17,7 @@ public partial class SelectionOverlayWindow : Window
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const uint WDA_NONE = 0x00;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -43,6 +44,7 @@ public partial class SelectionOverlayWindow : Window
     private Drawing.Point _startPoint;
     private int _minDragDistance = 15;
     private bool _overlayPositioned;
+    private bool _excludeFromCapture;
 
     public bool IsExcludedFromCapture { get; private set; }
     public Func<bool>? ValidateCapture { get; set; }
@@ -64,7 +66,28 @@ public partial class SelectionOverlayWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-        IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        ApplyDisplayAffinity(hwnd);
+    }
+
+    public void SetExcludeFromCapture(bool exclude)
+    {
+        _excludeFromCapture = exclude;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            ApplyDisplayAffinity(hwnd);
+    }
+
+    private void ApplyDisplayAffinity(IntPtr hwnd)
+    {
+        if (_excludeFromCapture)
+        {
+            IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        }
+        else
+        {
+            SetWindowDisplayAffinity(hwnd, WDA_NONE);
+            IsExcludedFromCapture = false;
+        }
     }
 
     public void ApplyStyle(SelectionStyle style)

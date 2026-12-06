@@ -79,6 +79,7 @@ public sealed class AppSettings
     public TargetScopeMode AppScopeMode { get; set; } = TargetScopeMode.AllApps;
     public List<string> ScopedApps { get; set; } = [];
     public bool RequireVisibleCursor { get; set; } = true;
+    public bool ShowInScreenCapture { get; set; } = true;
     public double? SettingsWindowLeft { get; set; }
     public double? SettingsWindowTop { get; set; }
     public double? SettingsWindowWidth { get; set; }

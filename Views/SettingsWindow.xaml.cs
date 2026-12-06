@@ -335,6 +335,7 @@ public partial class SettingsWindow : Window
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
             RequireVisibleCursorCheckBox.IsChecked = settings.RequireVisibleCursor;
+            ShowInScreenCaptureCheckBox.IsChecked = settings.ShowInScreenCapture;
 
             AppScopeModeCombo.SelectedItem = AppScopeChoices.FirstOrDefault(x => x.Mode == settings.AppScopeMode)
                 ?? AppScopeChoices[0];
@@ -860,6 +861,7 @@ public partial class SettingsWindow : Window
             ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
             ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false,
             RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false,
+            ShowInScreenCapture = ShowInScreenCaptureCheckBox.IsChecked == true,
             AppScopeMode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps,
             ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList()
         };

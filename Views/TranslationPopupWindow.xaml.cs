@@ -18,6 +18,7 @@ public partial class TranslationPopupWindow : Window
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int MA_NOACTIVATE = 3;
+    private const uint WDA_NONE = 0x00;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -63,6 +64,7 @@ public partial class TranslationPopupWindow : Window
     private int _durationSeconds = 6;
     private bool _autoHideOnMouseMove;
     private int _autoHideMouseDistance = 180;
+    private bool _excludeFromCapture;
     private Drawing.Point _cursorAtShow;
     private bool _mouseMovedSinceShow;
     private bool _hasResult;
@@ -110,7 +112,28 @@ public partial class TranslationPopupWindow : Window
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
-        IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        ApplyDisplayAffinity(hwnd);
+    }
+
+    public void SetExcludeFromCapture(bool exclude)
+    {
+        _excludeFromCapture = exclude;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            ApplyDisplayAffinity(hwnd);
+    }
+
+    private void ApplyDisplayAffinity(IntPtr hwnd)
+    {
+        if (_excludeFromCapture)
+        {
+            IsExcludedFromCapture = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        }
+        else
+        {
+            SetWindowDisplayAffinity(hwnd, WDA_NONE);
+            IsExcludedFromCapture = false;
+        }
     }
 
     public void Dismiss()

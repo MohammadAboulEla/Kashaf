@@ -213,6 +213,10 @@
                                 <CheckBox x:Name="RequireVisibleCursorCheckBox"
                                           Content="Require visible mouse cursor"
                                           ToolTip="Prevents accidental capture when the cursor is hidden (e.g. sprinting in games). Uncheck for games that draw a custom software cursor." />
+                                <CheckBox x:Name="ShowInScreenCaptureCheckBox"
+                                          Margin="0,6,0,0"
+                                          Content="Show in screen recordings / screenshots"
+                                          ToolTip="Allows the selection box and translation card to appear in screen recordings (Snipping Tool, OBS, etc.)." />
                             </StackPanel>
                         </Border>
 
