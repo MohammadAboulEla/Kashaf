@@ -4,7 +4,7 @@ using Windows.Media.Ocr;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static class ScreenCaptureService
 {

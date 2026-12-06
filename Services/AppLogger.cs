@@ -1,6 +1,6 @@
 using System.IO;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static class AppLogger
 {
@@ -9,7 +9,7 @@ public static class AppLogger
 
     private static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Ocri",
+        "Kashaf",
         "log.txt");
 
     public static void LogError(string context, Exception ex)

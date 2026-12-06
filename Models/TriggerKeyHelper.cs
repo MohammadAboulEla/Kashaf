@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace Ocri.Models;
+namespace Kashaf.Models;
 
 public static class TriggerKeyHelper
 {

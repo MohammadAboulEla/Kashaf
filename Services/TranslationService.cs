@@ -1,37 +1,85 @@
 using System.Net;
 using System.Net.Http;
-using System.Text;
-using System.Text.Json;
+using Kashaf.Models;
+using Kashaf.Services.Translators;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public sealed class TranslationService : IDisposable
 {
-    private const int MaxChunkLength = 4000;
     private const int MaxCacheEntries = 64;
 
-    private readonly record struct CacheKey(string Text, string TargetLang, string SourceLang);
+    private readonly record struct CacheKey(string ProviderId, string Text, string TargetLang, string SourceLang);
 
-    private readonly HttpClient _httpClient;
+    private readonly HttpClient _webHttpClient;
+    private readonly HttpClient _llmHttpClient;
+    private readonly GoogleTranslationProvider _googleProvider;
+    private readonly MicrosoftTranslationProvider _microsoftProvider;
+    private readonly BingTranslationProvider _bingProvider;
+
+    private readonly Lock _configLock = new();
+    private ITranslationProvider _primaryProvider;
+    private ITranslationProvider? _fallbackProvider;
+
     private readonly Lock _cacheLock = new();
-    private readonly Dictionary<CacheKey, LinkedListNode<(CacheKey Key, string Translated, string? DetectedSource)>> _cacheMap = [];
-    private readonly LinkedList<(CacheKey Key, string Translated, string? DetectedSource)> _cacheLru = [];
+    private readonly Dictionary<CacheKey, LinkedListNode<(CacheKey Key, string Translated)>> _cacheMap = [];
+    private readonly LinkedList<(CacheKey Key, string Translated)> _cacheLru = [];
 
     public TranslationService()
     {
-        var handler = new SocketsHttpHandler
+        var webHandler = new SocketsHttpHandler
         {
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(10),
             ConnectTimeout = TimeSpan.FromSeconds(3),
             AutomaticDecompression = DecompressionMethods.All
         };
 
-        _httpClient = new HttpClient(handler)
+        _webHttpClient = new HttpClient(webHandler)
         {
             Timeout = TimeSpan.FromSeconds(8)
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
+        _webHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+
+        _llmHttpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(45)
+        };
+
+        _googleProvider = new GoogleTranslationProvider(_webHttpClient);
+        _microsoftProvider = new MicrosoftTranslationProvider(_webHttpClient);
+        _bingProvider = new BingTranslationProvider();
+        _primaryProvider = _bingProvider;
+        _fallbackProvider = _googleProvider;
+    }
+
+    public void Configure(AppSettings settings)
+    {
+        var primary = BuildProvider(settings.TranslationProvider, settings);
+        ITranslationProvider? fallback = null;
+
+        if (settings.FallbackProvider != FallbackProviderOption.None)
+        {
+            var fbOption = MapFallbackOption(settings.FallbackProvider);
+            if (fbOption != settings.TranslationProvider)
+                fallback = BuildProvider(fbOption, settings);
+        }
+
+        lock (_configLock)
+        {
+            _primaryProvider = primary;
+            _fallbackProvider = fallback;
+        }
+    }
+
+    public void WarmUp()
+    {
+        ITranslationProvider primary;
+        lock (_configLock)
+            primary = _primaryProvider;
+
+        if (ReferenceEquals(primary, _bingProvider))
+            _ = _bingProvider.WarmUpAsync();
     }
 
     public async Task<(string TranslatedText, string? DetectedSourceLang)> TranslateAsync(
@@ -41,123 +89,90 @@ public sealed class TranslationService : IDisposable
         CancellationToken ct = default,
         bool bypassCache = false)
     {
-        var key = new CacheKey(text, targetLang, sourceLang);
-        if (!bypassCache && TryGetFromCache(key, out var cached))
-            return cached;
-
-        (string TranslatedText, string? DetectedSourceLang) result;
-        if (text.Length <= MaxChunkLength)
+        ITranslationProvider primary;
+        ITranslationProvider? fallback;
+        lock (_configLock)
         {
-            result = await TranslateSingleAsync(text, targetLang, sourceLang, ct);
+            primary = _primaryProvider;
+            fallback = _fallbackProvider;
         }
-        else
-        {
-            var chunks = SplitIntoChunks(text, MaxChunkLength);
-            var combined = new StringBuilder();
-            string? firstDetectedSource = null;
 
-            foreach (var chunk in chunks)
+        var primaryKey = new CacheKey(primary.Id, text, targetLang, sourceLang);
+        if (!bypassCache && TryGetFromCache(primaryKey, out var cached))
+            return (cached, null);
+
+        try
+        {
+            var translated = await primary.TranslateAsync(text, targetLang, sourceLang, ct);
+            if (string.IsNullOrWhiteSpace(translated))
+                throw new InvalidOperationException($"{primary.Id} returned empty translation.");
+
+            AddToCache(primaryKey, translated);
+            return (translated, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception primaryEx)
+        {
+            AppLogger.LogError($"TranslationService.Primary({primary.Id})", primaryEx);
+
+            if (fallback is null || ct.IsCancellationRequested)
+                throw;
+
+            var fbKey = new CacheKey(fallback.Id, text, targetLang, sourceLang);
+            if (!bypassCache && TryGetFromCache(fbKey, out var fbCached))
+                return (fbCached, null);
+
+            try
             {
-                var (part, detected) = await TranslateSingleAsync(chunk, targetLang, sourceLang, ct);
-                firstDetectedSource ??= detected;
-                if (combined.Length > 0 && part.Length > 0)
-                    combined.Append(' ');
-                combined.Append(part);
+                var fbTranslated = await fallback.TranslateAsync(text, targetLang, sourceLang, ct);
+                if (string.IsNullOrWhiteSpace(fbTranslated))
+                    throw new InvalidOperationException($"{fallback.Id} returned empty translation.");
+
+                AddToCache(fbKey, fbTranslated);
+                AppLogger.LogInfo($"Primary '{primary.Id}' failed; succeeded with fallback '{fallback.Id}'.");
+                return (fbTranslated, null);
             }
-
-            result = (combined.ToString().Trim(), firstDetectedSource);
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception fbEx)
+            {
+                AppLogger.LogError($"TranslationService.Fallback({fallback.Id})", fbEx);
+                throw new InvalidOperationException(
+                    $"{primaryEx.Message} (fallback {fallback.Id} failed: {fbEx.Message})",
+                    primaryEx);
+            }
         }
-
-        if (!string.IsNullOrWhiteSpace(result.TranslatedText))
-            AddToCache(key, result.TranslatedText, result.DetectedSourceLang);
-
-        return result;
     }
 
-    private async Task<(string TranslatedText, string? DetectedSourceLang)> TranslateSingleAsync(
-        string text,
-        string targetLang,
-        string sourceLang,
-        CancellationToken ct)
+    private ITranslationProvider BuildProvider(TranslationProviderOption option, AppSettings settings) => option switch
     {
-        var url =
-            $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sourceLang)}&tl={Uri.EscapeDataString(targetLang)}&dt=t";
+        TranslationProviderOption.Bing => _bingProvider,
+        TranslationProviderOption.Microsoft => _microsoftProvider,
+        TranslationProviderOption.Google => _googleProvider,
+        TranslationProviderOption.LocalLlm => new LocalLlmTranslationProvider(
+            _llmHttpClient,
+            settings.LocalLlmBaseUrl,
+            settings.LocalLlmModel,
+            settings.LocalLlmSystemPrompt,
+            settings.LocalLlmTemperature),
+        _ => _bingProvider
+    };
 
-        using var content = new FormUrlEncodedContent([new KeyValuePair<string, string>("q", text)]);
-        using var response = await _httpClient.PostAsync(url, content, ct);
-
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-            throw new InvalidOperationException("Translation rate-limited (HTTP 429). Please wait a moment and try again.");
-
-        response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-
-        var root = doc.RootElement;
-        var sb = new StringBuilder();
-
-        if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0)
-        {
-            var segments = root[0];
-            if (segments.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var segment in segments.EnumerateArray())
-                {
-                    if (segment.ValueKind == JsonValueKind.Array &&
-                        segment.GetArrayLength() > 0 &&
-                        segment[0].ValueKind == JsonValueKind.String)
-                    {
-                        sb.Append(segment[0].GetString());
-                    }
-                }
-            }
-        }
-
-        string? detectedSource = null;
-        if (root.ValueKind == JsonValueKind.Array &&
-            root.GetArrayLength() > 2 &&
-            root[2].ValueKind == JsonValueKind.String)
-        {
-            detectedSource = root[2].GetString();
-        }
-
-        return (sb.ToString().Trim(), detectedSource);
-    }
-
-    private static List<string> SplitIntoChunks(string text, int maxLength)
+    private static TranslationProviderOption MapFallbackOption(FallbackProviderOption fallback) => fallback switch
     {
-        var chunks = new List<string>();
-        var start = 0;
+        FallbackProviderOption.Bing => TranslationProviderOption.Bing,
+        FallbackProviderOption.Microsoft => TranslationProviderOption.Microsoft,
+        FallbackProviderOption.Google => TranslationProviderOption.Google,
+        FallbackProviderOption.LocalLlm => TranslationProviderOption.LocalLlm,
+        _ => TranslationProviderOption.Google
+    };
 
-        while (start < text.Length)
-        {
-            var remaining = text.Length - start;
-            if (remaining <= maxLength)
-            {
-                chunks.Add(text[start..]);
-                break;
-            }
-
-            var end = start + maxLength;
-            var splitAt = text.LastIndexOf('\n', end - 1, maxLength);
-            if (splitAt <= start)
-                splitAt = text.LastIndexOf(". ", end - 1, maxLength);
-            if (splitAt <= start)
-                splitAt = text.LastIndexOf(' ', end - 1, maxLength);
-            if (splitAt <= start)
-                splitAt = end;
-            else
-                splitAt++;
-
-            chunks.Add(text[start..splitAt].Trim());
-            start = splitAt;
-        }
-
-        return chunks;
-    }
-
-    private bool TryGetFromCache(CacheKey key, out (string TranslatedText, string? DetectedSourceLang) value)
+    private bool TryGetFromCache(CacheKey key, out string translated)
     {
         lock (_cacheLock)
         {
@@ -165,23 +180,23 @@ public sealed class TranslationService : IDisposable
             {
                 _cacheLru.Remove(node);
                 _cacheLru.AddFirst(node);
-                value = (node.Value.Translated, node.Value.DetectedSource);
+                translated = node.Value.Translated;
                 return true;
             }
         }
 
-        value = default;
+        translated = string.Empty;
         return false;
     }
 
-    private void AddToCache(CacheKey key, string translated, string? detectedSource)
+    private void AddToCache(CacheKey key, string translated)
     {
         lock (_cacheLock)
         {
             if (_cacheMap.TryGetValue(key, out var existing))
             {
                 _cacheLru.Remove(existing);
-                existing.Value = (key, translated, detectedSource);
+                existing.Value = (key, translated);
                 _cacheLru.AddFirst(existing);
                 return;
             }
@@ -192,7 +207,7 @@ public sealed class TranslationService : IDisposable
                 _cacheLru.RemoveLast();
             }
 
-            var node = new LinkedListNode<(CacheKey, string, string?)>((key, translated, detectedSource));
+            var node = new LinkedListNode<(CacheKey, string)>((key, translated));
             _cacheLru.AddFirst(node);
             _cacheMap[key] = node;
         }
@@ -200,6 +215,8 @@ public sealed class TranslationService : IDisposable
 
     public void Dispose()
     {
-        _httpClient.Dispose();
+        _webHttpClient.Dispose();
+        _llmHttpClient.Dispose();
+        _bingProvider.Dispose();
     }
 }

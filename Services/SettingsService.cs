@@ -1,9 +1,9 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Ocri.Models;
+using Kashaf.Models;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public sealed class SettingsService
 {
@@ -18,7 +18,7 @@ public sealed class SettingsService
     public SettingsService()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        _settingsPath = Path.Combine(appData, "Ocri", "settings.json");
+        _settingsPath = Path.Combine(appData, "Kashaf", "settings.json");
     }
 
     public AppSettings Load()

@@ -3,13 +3,13 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using Ocri.Models;
-using Ocri.Services;
+using Kashaf.Models;
+using Kashaf.Services;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 
-namespace Ocri.Views;
+namespace Kashaf.Views;
 
 public partial class TranslationPopupWindow : Window
 {

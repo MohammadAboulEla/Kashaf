@@ -1,11 +1,11 @@
 using Microsoft.Win32;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static class StartupService
 {
     private const string RunKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-    private const string AppName = "Ocri";
+    private const string AppName = "Kashaf";
 
     public static bool IsEnabled()
     {

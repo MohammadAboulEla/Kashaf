@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Principal;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static class ElevationService
 {

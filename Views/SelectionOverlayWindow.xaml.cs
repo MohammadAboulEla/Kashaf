@@ -2,10 +2,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using Ocri.Services;
+using Kashaf.Services;
 using Drawing = System.Drawing;
 
-namespace Ocri.Views;
+namespace Kashaf.Views;
 
 public partial class SelectionOverlayWindow : Window
 {

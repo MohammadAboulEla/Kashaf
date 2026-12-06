@@ -1,8 +1,8 @@
-<Window x:Class="Ocri.Views.SettingsWindow"
+<Window x:Class="Kashaf.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:Ocri.Views"
-        Title="Ocri Settings"
+        xmlns:local="clr-namespace:Kashaf.Views"
+        Title="كشّاف — Kashaf Settings"
         Width="600"
         Height="640"
         MinWidth="520"
@@ -35,6 +35,80 @@
             <Setter Property="Opacity" Value="0.78" />
             <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
+        <Style x:Key="SegmentedTabControlStyle"
+               TargetType="TabControl"
+               BasedOn="{StaticResource {x:Type TabControl}}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0"
+                                    CornerRadius="8"
+                                    Background="#18808080"
+                                    BorderBrush="#2A808080"
+                                    BorderThickness="1"
+                                    Padding="4"
+                                    Margin="0,0,16,8">
+                                <TabPanel IsItemsHost="True" />
+                            </Border>
+                            <ContentPresenter Grid.Row="1"
+                                              ContentSource="SelectedContent" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SegmentedTabItemStyle"
+               TargetType="TabItem"
+               BasedOn="{StaticResource {x:Type TabItem}}">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="TabBorder"
+                                CornerRadius="6"
+                                Padding="14,7"
+                                Margin="0,0,4,0"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1">
+                            <StackPanel>
+                                <ContentPresenter x:Name="TabContent"
+                                                  ContentSource="Header"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Opacity="0.72" />
+                                <Border x:Name="ActiveIndicator"
+                                        Height="2.5"
+                                        CornerRadius="1.5"
+                                        Margin="6,4,6,0"
+                                        Background="#FF3B82F6"
+                                        Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabBorder" Property="Background" Value="#18808080" />
+                                <Setter TargetName="TabContent" Property="Opacity" Value="0.92" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="TabBorder" Property="Background" Value="#2C808080" />
+                                <Setter TargetName="TabBorder" Property="BorderBrush" Value="#38FFFFFF" />
+                                <Setter TargetName="TabContent" Property="Opacity" Value="1.0" />
+                                <Setter TargetName="TabContent" Property="TextElement.FontWeight" Value="SemiBold" />
+                                <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="16,14">
@@ -51,7 +125,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Vertical">
-                <TextBlock Text="Ocri"
+                <TextBlock Text="كشّاف — Kashaf"
                            FontSize="18"
                            FontWeight="SemiBold" />
                 <TextBlock Text="Hold-and-drag screen translator"
@@ -65,14 +139,24 @@
         </Grid>
 
         <!-- 2-Tab Content -->
-        <TabControl Grid.Row="1">
+        <TabControl Grid.Row="1" Style="{StaticResource SegmentedTabControlStyle}">
             <!-- Tab 1: General -->
-            <TabItem Header="General">
+            <TabItem Style="{StaticResource SegmentedTabItemStyle}">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Text="&#xE713;"
+                                   FontSize="13"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,6,0" />
+                        <TextBlock Text="General" VerticalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              Padding="10,10,4,10">
+                              Padding="0,4,0,4">
                     <!-- Right margin keeps Fluent overlay scrollbar clear of all controls -->
-                    <StackPanel Margin="0,0,18,0">
+                    <StackPanel Margin="0,0,16,0">
                         <!-- Card 1: Capture & Shortcut -->
                         <Border Style="{StaticResource SectionCardStyle}">
                             <StackPanel>
@@ -132,11 +216,11 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Card 2: Languages -->
+                        <!-- Card 2: Languages & Translator -->
                         <Border Style="{StaticResource SectionCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="Languages" Style="{StaticResource SectionTitleStyle}" />
-                                <Grid>
+                                <TextBlock Text="Languages &amp; Translator" Style="{StaticResource SectionTitleStyle}" />
+                                <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="12" />
@@ -151,6 +235,56 @@
                                         <ComboBox x:Name="TargetLanguageCombo" SelectionChanged="OnAppearanceChanged" />
                                     </StackPanel>
                                 </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Translator" Style="{StaticResource FieldLabelStyle}" />
+                                        <ComboBox x:Name="TranslationProviderCombo" SelectionChanged="OnProviderSelectionChanged" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Fallback Provider" Style="{StaticResource FieldLabelStyle}" />
+                                        <ComboBox x:Name="FallbackProviderCombo" SelectionChanged="OnProviderSelectionChanged" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel x:Name="LocalLlmPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <Separator Margin="0,0,0,8" Opacity="0.25" />
+                                    <TextBlock Text="Local LLM (llama-server / OpenAI-compatible)" Style="{StaticResource FieldLabelStyle}" FontWeight="SemiBold" />
+
+                                    <TextBlock Text="Base URL" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="LocalLlmUrlBox"
+                                             Margin="0,0,0,8"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="e.g. http://127.0.0.1:8080/v1" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Model" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="LocalLlmModelBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Temperature" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="LocalLlmTempBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="System Prompt ({target} = target language)" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="LocalLlmPromptBox"
+                                             TextWrapping="Wrap"
+                                             AcceptsReturn="False"
+                                             Height="54"
+                                             VerticalScrollBarVisibility="Auto" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
@@ -318,8 +452,18 @@
             </TabItem>
 
             <!-- Tab 2: Widget Design -->
-            <TabItem Header="Widget Design">
-                <Grid Margin="10,10,4,10">
+            <TabItem Style="{StaticResource SegmentedTabItemStyle}">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Text="&#xE790;"
+                                   FontSize="13"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,6,0" />
+                        <TextBlock Text="Widget Design" VerticalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+                <Grid Margin="0,4,0,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -331,7 +475,7 @@
                             Padding="12,8"
                             CornerRadius="8"
                             Background="#1A708090"
-                            Margin="0,0,18,10">
+                            Margin="0,0,16,10">
                         <local:TranslationWidgetCard x:Name="PreviewCard"
                                                      IsHitTestVisible="False"
                                                      HorizontalAlignment="Center"
@@ -342,7 +486,7 @@
                     <ScrollViewer Grid.Row="1"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Margin="0,0,18,0">
+                        <StackPanel Margin="0,0,16,0">
                             <!-- Card 1: Preset & Typography -->
                             <Border Style="{StaticResource SectionCardStyle}">
                                 <StackPanel>
@@ -688,7 +832,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button Content="Quit Ocri"
+            <Button Content="Quit Kashaf"
                     Grid.Column="0"
                     Padding="12,5"
                     Click="OnQuitClick" />

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static class CursorVisibilityService
 {

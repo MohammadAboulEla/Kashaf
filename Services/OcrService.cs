@@ -6,7 +6,7 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Drawing = System.Drawing;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public sealed class OcrService
 {

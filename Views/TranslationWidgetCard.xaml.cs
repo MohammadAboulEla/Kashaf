@@ -2,8 +2,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
-using Ocri.Models;
-using Ocri.Services;
+using Kashaf.Models;
+using Kashaf.Services;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
@@ -11,7 +11,7 @@ using WpfFlowDirection = System.Windows.FlowDirection;
 using WpfFontWeight = System.Windows.FontWeight;
 using WpfUserControl = System.Windows.Controls.UserControl;
 
-namespace Ocri.Views;
+namespace Kashaf.Views;
 
 public partial class TranslationWidgetCard : WpfUserControl
 {

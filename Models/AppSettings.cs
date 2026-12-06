@@ -1,4 +1,4 @@
-namespace Ocri.Models;
+namespace Kashaf.Models;
 
 public enum TriggerKeyOption
 {
@@ -28,6 +28,23 @@ public enum TargetScopeMode
     AllExcept
 }
 
+public enum TranslationProviderOption
+{
+    Bing,
+    Microsoft,
+    Google,
+    LocalLlm
+}
+
+public enum FallbackProviderOption
+{
+    None,
+    Bing,
+    Microsoft,
+    Google,
+    LocalLlm
+}
+
 public sealed class AppSettings
 {
     public bool IsEnabled { get; set; } = true;
@@ -35,6 +52,12 @@ public sealed class AppSettings
     public List<int> TriggerVirtualKeys { get; set; } = [TriggerKeyHelper.VK_SHIFT];
     public string OcrLanguage { get; set; } = "en-US";
     public string TargetLanguage { get; set; } = "ar";
+    public TranslationProviderOption TranslationProvider { get; set; } = TranslationProviderOption.Bing;
+    public FallbackProviderOption FallbackProvider { get; set; } = FallbackProviderOption.Google;
+    public string LocalLlmBaseUrl { get; set; } = "http://127.0.0.1:8080/v1";
+    public string LocalLlmModel { get; set; } = "local-model";
+    public string LocalLlmSystemPrompt { get; set; } = "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation.";
+    public double LocalLlmTemperature { get; set; } = 0.1;
     public int MinDragDistance { get; set; } = 15;
     public int PopupDurationSeconds { get; set; } = 6;
     public bool AutoCopyTranslation { get; set; } = false;

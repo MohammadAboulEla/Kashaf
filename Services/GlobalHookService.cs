@@ -2,10 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
-using Ocri.Models;
+using Kashaf.Models;
 using Drawing = System.Drawing;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public sealed class GlobalHookService : IDisposable
 {

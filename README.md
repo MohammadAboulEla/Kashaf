@@ -1,53 +1,71 @@
-# Ocri
+<p align="center">
+  <img src="Assets/appicon.png" alt="شعار كشّاف" width="200" />
+</p>
 
-Lightweight Windows 11 tray utility for instant on-screen OCR and translation. Hold a shortcut key (default: **Shift**), move your cursor across a word or region, and release to capture, recognize text via Windows 11 built-in OCR, and translate it into Arabic (or other supported languages) in a floating overlay.
+<p align="center" style="font-size: 2em; font-weight: bold; margin: 15px 0 0 0;">كشّاف — Kashaf</p>
 
-## Features
+<p align="center">
+  أداة خفيفة وسريعة لويندوز 10 و11 للالتقاط الفوري للنصوص من الشاشة والتعرّف عليها ضوئياً (OCR) وترجمتها لحظياً في نافذة عائمة أنيقة. اضغط مطولاً على مفتاح الاختصار (الافتراضي: <strong>Shift</strong>)، اسحب المؤشر فوق الكلمة أو النص، ثم ارفع يدك لتظهر الترجمة فوراً — مبنية باستخدام <strong>C# (.NET 9)</strong> و<strong>WPF</strong> و<strong>Windows.Media.Ocr</strong>.
+</p>
 
-- **Hold-and-Drag Capture:** Supports single keys (`Shift`, `F9`, etc.) or multi-key chords (`Alt + Shift + R`, `Ctrl + Shift`) via a low-level keyboard hook.
-- **Built-in Windows 11 OCR:** Uses `Windows.Media.Ocr` with zero external OCR models or heavy runtimes.
-- **Google Translate Public Endpoint:** Translates recognized text directly without API keys.
-- **Fullscreen Game Friendly:** Non-activating topmost overlay (`WS_EX_NOACTIVATE`) works over **Borderless Fullscreen** and **Windows 11 Fullscreen Optimizations** games, with one-click **Restart as Administrator** for elevated games.
-- **Game-Safe Triggering:** Optional **Require visible mouse cursor** check (prevents accidental triggers while sprinting with Shift when the cursor is hidden; disable for games with custom software cursors) and **Per-Application Scope** (`All Applications`, `Only Listed Apps`, `All Except Listed Apps`) with a 3-second **Pick** button.
-- **Customizable Widget & Live Preview:**
-  - 6 built-in widget themes (**Midnight Card**, **Frosted Light**, **Gaming HUD**, **Emerald Accent**, **Minimal Pill**, **Warm Paper**)
-  - System fonts + curated **Google Fonts** (`Cairo`, `Tajawal`, `Noto Sans Arabic`, `IBM Plex Sans Arabic`, `Almarai`, `Readex Pro`, `Amiri`, `Inter`, `Roboto`, `Poppins`) cached locally
-  - Configurable font size, font weight, shadow toggle, original text toggle, and popup placement (default: **Centered Over Selected Area**)
-  - Icon-only **Refresh** button to re-OCR and re-translate the last selected region
+> لا حاجة لنسخ النصوص يدوياً، أو التعديل على ملفات الألعاب والبرامج، أو تثبيت محركات OCR ثقيلة. يعتمد كشّاف على محرك التعرّف الضوئي المدمج في ويندوز ويعمل بسلاسة فوق التطبيقات والألعاب (بما فيها وضع **Borderless Fullscreen**).
 
-## Requirements
+---
 
-- Windows 11 (or Windows 10 19041+)
-- [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) (to run) / .NET 9 SDK (to build from source)
-- Windows OCR language pack installed for your source language (e.g., `en-US`)
+## المميزات الأساسية
 
-## Usage
+### 🎯 الالتقاط الذكي ونطاق التطبيقات
+* **اختصارات مرنة (Hold-and-Drag):** يدعم مفاتيح مفردة (`Shift`، `F9`، إلخ) أو اختصارات متعددة المفاتيح (`Alt + Shift + R`، `Ctrl + Shift`) عبر خطاف لوحة مفاتيح منخفض المستوى (`WH_KEYBOARD_LL`).
+* **التقاط فائق السرعة خارج مسار الواجهة:** قراءة الشاشة وتحويل الصورة مباشرة عبر `LockBits` إلى `SoftwareBitmap` دون كتابة ملفات مؤقتة، مع عزل نوافذ كشّاف عن الالتقاط (`WDA_EXCLUDEFROMCAPTURE`) حتى لا تلتقط النافذة نفسها.
+* **نطاق مخصص للتطبيقات (App Scope):** تشغيل كشّاف على **جميع التطبيقات**، أو **التطبيقات المدرجة فقط**، أو **الكل ما عدا المدرجة**، مع فحص كلٍّ من النافذة النشطة والنافذة الواقعة تحت المؤشر وزر **Pick (3s)** لالتقاط اسم أي لعبة أو برنامج بسهولة.
+* **حماية من التفعيل العرضي أثناء اللعب:** خيار **Require visible mouse cursor** يمنع تفعيل الالتقاط عند إخفاء المؤشر داخل الألعاب (مثل استخدام `Shift` للجري)، مع إمكانية تعطيله للألعاب التي ترسم مؤشراً برمجياً خاصاً.
+* **دعم الألعاب المرتفعة الصلاحيات:** زر **Restart as Admin** للتعامل مع الألعاب التي تعمل كمسؤول.
 
-1. Launch `Ocri.exe` — it runs quietly in the system tray (**O** icon).
-2. Hold **Shift** (or your configured **Hold Button(s)**), drag across any word or text on screen, and release.
-3. Press **Esc** while holding to cancel a selection, or click **✕** / **Esc** to close the popup.
-4. Double-click or right-click the tray icon to open **Settings**:
-   - Record a custom single or multi-key **Hold Button(s)** shortcut
-   - Choose **OCR Language**, **Translate To**, **Widget Style**, **Popup Position**, **Font**, **Font Weight**, and **Font Size**
-   - Use **Restart as Admin** if you want Ocri to work over games running as Administrator
+### 🎨 نظام تصميم مخصص للويدجت وتجربة استخدام مرنة
+* **6 قوالب جاهزة + محرر تصميم كامل:** قوالب مدمجة (**Midnight Card**، **Frosted Light**، **Gaming HUD**، **Emerald Accent**، **Minimal Pill**، **Warm Paper**) مع إمكانية تعديل استدارة الزوايا (`Corner Radius`)، سُمك الإطار، أقصى عرض، الهوامش الداخلية، ألوان الخلفية والنصوص والأزرار، شفافية الخلفية، الشريط الجانبي (`Accent Bar`)، وضبابية الظل وشفافيته مع معاينة حيّة.
+* **دعم خطوط النظام وGoogle Fonts:** تحميل وتخزين خطوط عربية وإنجليزية مختارة (`Cairo`، `Tajawal`، `Noto Sans Arabic`، `IBM Plex Sans Arabic`، `Almarai`، `Readex Pro`، `Amiri`، `Inter`، `Roboto`، `Poppins`) محلياً.
+* **إغلاق ذكي عند ابتعاد الماوس:** خيار إخفاء نافذة الترجمة تلقائياً بمجرد ابتعاد المؤشر عنها بمسافة تحددها، إلى جانب المؤقت الزمني القابل للضبط وزر الإغلاق `✕` ومفتاح `Esc`.
+* **إعادة الترجمة والنسخ التلقائي:** زر تحديث لإعادة الترجمة، وخيار نسخ الترجمة تلقائياً للحافظة، وتذكّر موضع وحجم نافذة الإعدادات.
 
-> **Note on Fullscreen Games:** Works over **Borderless Fullscreen** and **Windows 11 Fullscreen Optimizations**. Games running in **True Exclusive Fullscreen** bypass DWM and block external overlays; switch those games to **Borderless Fullscreen** in their video settings.
->
-> **Note on Anti-Cheat & Privacy:** Some online anti-cheat systems may flag global keyboard hooks or overlays. Recognized OCR text is sent over HTTPS to Google Translate (`translate.googleapis.com`).
+### 🌐 مزوّدو الترجمة والنماذج المحلية (Offline LLM)
+* **مزوّدات مجانية بدون مفاتيح API:** دعم **Bing** (افتراضي) و**Microsoft Translator** و**Google Translate**، مع معالجة النصوص الطويلة وحفظ كاش LRU سريع.
+* **مزوّد احتياطي تلقائي (Fallback):** عند فشل المزوّد الأساسي أو انقطاعه، ينتقل كشّاف تلقائياً إلى المزوّد الاحتياطي الذي تختاره.
+* **دعم النماذج المحلية (`llama-server` / OpenAI-Compatible):** ترجمة محلية كاملة دون إنترنت عبر `http://127.0.0.1:8080/v1` أو أي خادم متوافق مع OpenAI Chat Completions مع تخصيص `Model` و`Temperature` و`System Prompt`.
 
-## Building from Source
+---
+
+## المتطلبات
+* **Windows 10 (19041+)** أو **Windows 11**
+* [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) للتشغيل (أو .NET 9 SDK للبناء من المصدر)
+* تثبيت حزمة لغة **Windows OCR** للغة المصدر (مثل `en-US`)
+
+---
+
+## طريقة الاستخدام
+1. شغّل `Kashaf.exe` — تفتح نافذة الإعدادات مباشرة (مع خيار **Start minimized to tray** للبدء مصغراً في شريط المهام).
+2. اضغط مطولاً على **Shift** (أو اختصارك المخصّص)، اسحب المؤشر فوق النص المطلوب، ثم ارفع يدك.
+3. اضغط **Esc** أثناء السحب لإلغاء التحديد، أو أغلِق نافذة الترجمة عبر **✕** أو **Esc** أو بتحريك الماوس بعيداً عنها.
+4. للوصول للإعدادات لاحقاً: انقر نقراً مزدوجاً أو بزر الفأرة الأيمن على أيقونة كشّاف في شريط المهام (Tray).
+
+> **ملاحظة حول الألعاب بملء الشاشة:** يعمل كشّاف فوق وضع **Borderless Fullscreen** و**Windows 11 Fullscreen Optimizations**. الألعاب التي تعمل بوضع **True Exclusive Fullscreen** تمنع النوافذ العائمة الخارجية؛ يُنصح بتبديلها إلى **Borderless Fullscreen** من إعدادات الفيديو داخل اللعبة.
+
+---
+
+## البناء من المصدر
 
 ```powershell
-dotnet build -c Release
+dotnet build Kashaf.csproj -c Release
 ```
 
-Output executable: `bin\Release\net9.0-windows10.0.19041.0\Ocri.exe`
+الملف التنفيذي الناتج: `bin\Release\net9.0-windows10.0.19041.0\Kashaf.exe`
 
-## Configuration & Custom Themes
+---
 
-- **Settings:** `%AppData%\Ocri\settings.json`
-- **Cached Google Fonts:** `%AppData%\Ocri\fonts_v2\`
-- **Custom Widget Themes (optional):** Create `%AppData%\Ocri\themes.json` to add or override widget styles:
+## التخصيص وملفات الإعدادات
+* **ملف الإعدادات:** `%AppData%\Kashaf\settings.json`
+* **كاش خطوط Google Fonts:** `%AppData%\Kashaf\fonts_v2\`
+* **سجل الأخطاء:** `%AppData%\Kashaf\log.txt`
+* **قوالب ويدجت مخصصة (اختياري):** أنشئ `%AppData%\Kashaf\themes.json` لإضافة قوالب جديدة أو تعديل القوالب المدمجة:
 
 ```json
 [
@@ -69,3 +87,30 @@ Output executable: `bin\Release\net9.0-windows10.0.19041.0\Ocri.exe`
   }
 ]
 ```
+
+---
+
+## الأمان ومكافحة الغش والخصوصية
+* **مكافحة الغش (Anti-Cheat):** يعتمد كشّاف على خطاف لوحة مفاتيح عام (`WH_KEYBOARD_LL`) ونوافذ علوية شفافة، وقد تتحسس بعض أنظمة مكافحة الغش الصارمة في الألعاب الأونلاين التنافسية من هذه الآليات. استخدمه بحذر أو خصّصه عبر **App Scope**.
+* **الخصوصية:** عند استخدام المزوّدات السحابية (`Bing` / `Microsoft` / `Google`) تُرسل النصوص الملتقطة عبر HTTPS للترجمة فقط. للخصوصية الكاملة دون اتصال بالإنترنت، اختر مزوّد **Local LLM**.
+
+---
+
+## البنية التقنية
+
+```mermaid
+graph TD
+    A[GlobalHookService WH_KEYBOARD_LL] --> B[App Scope & Cursor Visibility]
+    B --> C[SelectionOverlayWindow]
+    C --> D[ScreenCaptureService LockBits]
+    D --> E[OcrService Windows.Media.Ocr]
+    E --> F[TranslationService Manager & Fallback]
+    F --> G[Bing / Microsoft / Google / Local LLM]
+    F --> H[TranslationPopupWindow & WidgetCard]
+```
+
+---
+
+ادعمنا عبر PayPal
+
+[![Donate](https://img.shields.io/badge/Support-PayPal-blue.svg)](https://paypal.me/mohammadmoustafa1)

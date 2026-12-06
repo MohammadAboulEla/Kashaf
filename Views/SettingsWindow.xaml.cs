@@ -6,8 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Ocri.Models;
-using Ocri.Services;
+using Kashaf.Models;
+using Kashaf.Services;
 using Forms = System.Windows.Forms;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
@@ -16,7 +16,7 @@ using WpfFonts = System.Windows.Media.Fonts;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfTextBox = System.Windows.Controls.TextBox;
 
-namespace Ocri.Views;
+namespace Kashaf.Views;
 
 public partial class SettingsWindow : Window
 {
@@ -44,6 +44,33 @@ public partial class SettingsWindow : Window
     {
         public override string ToString() => IsGoogleFont ? $"{Name} (Google Font)" : Name;
     }
+
+    private sealed record ProviderChoice(TranslationProviderOption Option, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
+    private sealed record FallbackChoice(FallbackProviderOption Option, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
+    private static readonly ProviderChoice[] ProviderChoices =
+    [
+        new(TranslationProviderOption.Bing, "Bing (Free)"),
+        new(TranslationProviderOption.Microsoft, "Microsoft (Free)"),
+        new(TranslationProviderOption.Google, "Google (Free)"),
+        new(TranslationProviderOption.LocalLlm, "Local LLM (llama-server)")
+    ];
+
+    private static readonly FallbackChoice[] FallbackChoices =
+    [
+        new(FallbackProviderOption.None, "None"),
+        new(FallbackProviderOption.Bing, "Bing (Free)"),
+        new(FallbackProviderOption.Microsoft, "Microsoft (Free)"),
+        new(FallbackProviderOption.Google, "Google (Free)"),
+        new(FallbackProviderOption.LocalLlm, "Local LLM (llama-server)")
+    ];
 
     private static readonly PositionChoice[] PositionChoices =
     [
@@ -134,6 +161,8 @@ public partial class SettingsWindow : Window
         }
 
         TargetLanguageCombo.ItemsSource = TargetLanguages;
+        TranslationProviderCombo.ItemsSource = ProviderChoices;
+        FallbackProviderCombo.ItemsSource = FallbackChoices;
         PopupPositionCombo.ItemsSource = PositionChoices;
         FontWeightCombo.ItemsSource = FontWeightsList;
         AppScopeModeCombo.ItemsSource = AppScopeChoices;
@@ -233,6 +262,16 @@ public partial class SettingsWindow : Window
             TargetLanguageCombo.SelectedItem = TargetLanguages.FirstOrDefault(
                 x => string.Equals(x.Code, settings.TargetLanguage, StringComparison.OrdinalIgnoreCase))
                 ?? TargetLanguages[0];
+
+            TranslationProviderCombo.SelectedItem = ProviderChoices.FirstOrDefault(x => x.Option == settings.TranslationProvider)
+                ?? ProviderChoices[0];
+            FallbackProviderCombo.SelectedItem = FallbackChoices.FirstOrDefault(x => x.Option == settings.FallbackProvider)
+                ?? FallbackChoices[0];
+            LocalLlmUrlBox.Text = settings.LocalLlmBaseUrl;
+            LocalLlmModelBox.Text = settings.LocalLlmModel;
+            LocalLlmTempBox.Text = settings.LocalLlmTemperature.ToString("0.##", CultureInfo.InvariantCulture);
+            LocalLlmPromptBox.Text = settings.LocalLlmSystemPrompt;
+            UpdateLocalLlmPanelVisibility();
 
             MinDragSlider.Value = Math.Clamp(settings.MinDragDistance, 8, 60);
             PopupDurationSlider.Value = Math.Clamp(settings.PopupDurationSeconds, 0, 30);
@@ -750,6 +789,16 @@ public partial class SettingsWindow : Window
             TriggerVirtualKeys = _selectedTriggerKeys.Count > 0 ? [.. _selectedTriggerKeys] : [TriggerKeyHelper.VK_SHIFT],
             OcrLanguage = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US",
             TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar",
+            TranslationProvider = (TranslationProviderCombo.SelectedItem as ProviderChoice)?.Option ?? TranslationProviderOption.Bing,
+            FallbackProvider = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option ?? FallbackProviderOption.Google,
+            LocalLlmBaseUrl = string.IsNullOrWhiteSpace(LocalLlmUrlBox.Text) ? "http://127.0.0.1:8080/v1" : LocalLlmUrlBox.Text.Trim(),
+            LocalLlmModel = string.IsNullOrWhiteSpace(LocalLlmModelBox.Text) ? "local-model" : LocalLlmModelBox.Text.Trim(),
+            LocalLlmTemperature = double.TryParse(LocalLlmTempBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedTemp)
+                ? Math.Clamp(parsedTemp, 0.0, 2.0)
+                : 0.1,
+            LocalLlmSystemPrompt = string.IsNullOrWhiteSpace(LocalLlmPromptBox.Text)
+                ? "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation."
+                : LocalLlmPromptBox.Text.Trim(),
             MinDragDistance = (int)MinDragSlider.Value,
             PopupDurationSeconds = (int)PopupDurationSlider.Value,
             AutoHideOnMouseMove = AutoHideMouseMoveCheckBox.IsChecked == true,
@@ -777,6 +826,23 @@ public partial class SettingsWindow : Window
     private void OnAppScopeModeChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateScopedAppsPanelState();
+    }
+
+    private void OnProviderSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateLocalLlmPanelVisibility();
+    }
+
+    private void UpdateLocalLlmPanelVisibility()
+    {
+        if (LocalLlmPanel is null)
+            return;
+
+        var primary = (TranslationProviderCombo.SelectedItem as ProviderChoice)?.Option;
+        var fallback = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option;
+        LocalLlmPanel.Visibility = primary == TranslationProviderOption.LocalLlm || fallback == FallbackProviderOption.LocalLlm
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void UpdateScopedAppsPanelState()

@@ -1,8 +1,8 @@
 using System.IO;
 using System.Text.Json;
-using Ocri.Services;
+using Kashaf.Services;
 
-namespace Ocri.Models;
+namespace Kashaf.Models;
 
 public sealed record WidgetTheme
 {
@@ -143,7 +143,7 @@ public static class WidgetThemeRegistry
     public static IReadOnlyList<WidgetTheme> GetAllThemes()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var customPath = Path.Combine(appData, "Ocri", "themes.json");
+        var customPath = Path.Combine(appData, "Kashaf", "themes.json");
         var exists = File.Exists(customPath);
         var lastWriteUtc = exists ? File.GetLastWriteTimeUtc(customPath) : DateTime.MinValue;
 

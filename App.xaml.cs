@@ -3,16 +3,16 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Ocri.Models;
-using Ocri.Services;
-using Ocri.Views;
+using Kashaf.Models;
+using Kashaf.Services;
+using Kashaf.Views;
 using Drawing = System.Drawing;
 using Drawing2D = System.Drawing.Drawing2D;
 using Forms = System.Windows.Forms;
 using WpfApp = System.Windows.Application;
 using WpfClipboard = System.Windows.Clipboard;
 
-namespace Ocri;
+namespace Kashaf;
 
 public partial class App : WpfApp
 {
@@ -20,8 +20,8 @@ public partial class App : WpfApp
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    private const string SingleInstanceMutexName = "Ocri_SingleInstance_Mutex";
-    private const string ShowSettingsEventName = "Ocri_ShowSettings_Event";
+    private const string SingleInstanceMutexName = "Kashaf_SingleInstance_Mutex";
+    private const string ShowSettingsEventName = "Kashaf_ShowSettings_Event";
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showSettingsEvent;
@@ -94,9 +94,10 @@ public partial class App : WpfApp
         _hookService.EscapePressed += OnGlobalEscapePressed;
         _hookService.Start();
 
-        // Warm up the OCR engine off the UI thread to reduce first-capture latency.
+        // Warm up the OCR engine and active translator off the UI thread to reduce first-capture latency.
         var initialOcrLang = _settings.OcrLanguage;
         _ = Task.Run(() => _ocrService.WarmUp(initialOcrLang));
+        _translationService.WarmUp();
 
         var launchedForTray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!launchedForTray && !_settings.StartMinimizedToTray)
@@ -121,8 +122,8 @@ public partial class App : WpfApp
 
     private void InitializeTrayIcon()
     {
-        _appIcon = CreateBadgeIcon();
-        _wpfAppIcon = Imaging.CreateBitmapSourceFromHIcon(
+        _appIcon = LoadTrayIcon();
+        _wpfAppIcon = LoadWpfWindowIcon() ?? Imaging.CreateBitmapSourceFromHIcon(
             _appIcon.Handle,
             Int32Rect.Empty,
             BitmapSizeOptions.FromEmptyOptions());
@@ -175,7 +176,7 @@ public partial class App : WpfApp
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _appIcon,
-            Text = "Ocri — Shift + Drag to Translate",
+            Text = "Kashaf — Shift + Drag to Translate",
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -227,6 +228,8 @@ public partial class App : WpfApp
 
     private void ApplySettingsToRuntime(AppSettings settings)
     {
+        _translationService.Configure(settings);
+
         if (_hookService is not null)
         {
             _hookService.IsEnabled = settings.IsEnabled;
@@ -238,7 +241,7 @@ public partial class App : WpfApp
 
         if (_trayIcon is not null)
         {
-            var label = $"Ocri — Hold {TriggerKeyHelper.Format(settings.TriggerVirtualKeys)}";
+            var label = $"Kashaf — Hold {TriggerKeyHelper.Format(settings.TriggerVirtualKeys)}";
             _trayIcon.Text = label.Length <= 63 ? label : label[..63];
         }
 
@@ -416,7 +419,7 @@ public partial class App : WpfApp
             if (string.IsNullOrWhiteSpace(ocrText))
             {
                 _lastOcrText = string.Empty;
-                _popupWindow?.ShowError(endPoint, "Ocri", "No text detected in selected region.", _settings.PopupDurationSeconds);
+                _popupWindow?.ShowError(endPoint, "Kashaf", "No text detected in selected region.", _settings.PopupDurationSeconds);
                 return;
             }
 
@@ -431,7 +434,7 @@ public partial class App : WpfApp
             AppLogger.LogError("App.ExecuteCaptureAsync", ex);
             try
             {
-                _popupWindow?.ShowError(endPoint, "Ocri", $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+                _popupWindow?.ShowError(endPoint, "Kashaf", $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
             }
             catch (Exception uiEx)
             {
@@ -506,6 +509,40 @@ public partial class App : WpfApp
         }
     }
 
+    private static Drawing.Icon LoadTrayIcon()
+    {
+        try
+        {
+            var streamInfo = GetResourceStream(new Uri("pack://application:,,,/Assets/appicon.ico"));
+            if (streamInfo?.Stream is not null)
+            {
+                using (streamInfo.Stream)
+                    return new Drawing.Icon(streamInfo.Stream);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.LoadTrayIcon", ex);
+        }
+        return CreateBadgeIcon();
+    }
+
+    private static ImageSource? LoadWpfWindowIcon()
+    {
+        try
+        {
+            var frame = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/appicon.png"));
+            if (frame.CanFreeze)
+                frame.Freeze();
+            return frame;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.LoadWpfWindowIcon", ex);
+            return null;
+        }
+    }
+
     private static Drawing.Icon CreateBadgeIcon()
     {
         using var bmp = new Drawing.Bitmap(32, 32);
@@ -554,7 +591,7 @@ public partial class App : WpfApp
         }
         else
         {
-            _singleInstanceMutex = new Mutex(true, "Ocri_SingleInstance_Mutex", out _);
+            _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out _);
         }
     }
 

@@ -6,7 +6,7 @@ using System.Windows.Media;
 using WpfFontFamily = System.Windows.Media.FontFamily;
 using WpfFonts = System.Windows.Media.Fonts;
 
-namespace Ocri.Services;
+namespace Kashaf.Services;
 
 public static partial class GoogleFontService
 {
@@ -39,12 +39,12 @@ public static partial class GoogleFontService
 
     private static readonly string FontsRootDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Ocri",
+        "Kashaf",
         "fonts_v2");
 
     static GoogleFontService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Ocri/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Kashaf/1.0");
     }
 
     public static bool IsGoogleFont(string? fontName)
