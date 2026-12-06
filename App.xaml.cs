@@ -104,8 +104,7 @@ public partial class App : WpfApp
         if (!launchedForTray && !_settings.StartMinimizedToTray)
             OpenSettings();
 
-        if (_settings.AutoCheckUpdates)
-            _ = CheckForUpdateOnStartupAsync();
+        _ = CheckForUpdateOnStartupAsync();
     }
 
     private async Task CheckForUpdateOnStartupAsync()
@@ -120,11 +119,15 @@ public partial class App : WpfApp
             _availableUpdate = info;
             await Dispatcher.InvokeAsync(() =>
             {
-                _trayIcon?.ShowBalloonTip(
-                    4000,
-                    "Kashaf Update Available",
-                    $"Version {info.TagName} is available. Open Settings -> Info to update.",
-                    Forms.ToolTipIcon.Info);
+                _settingsWindow?.SetAvailableUpdate(info);
+                if (_settings.NotifyOnUpdate)
+                {
+                    _trayIcon?.ShowBalloonTip(
+                        4000,
+                        "Kashaf Update Available",
+                        $"Version {info.TagName} is available. Open Settings -> Info to update.",
+                        Forms.ToolTipIcon.Info);
+                }
             });
         }
         catch (Exception ex)

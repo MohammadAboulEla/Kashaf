@@ -32,9 +32,9 @@
                    Height="48"
                    RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock Text="كشّاف — Kashaf"
-                           FontSize="17"
-                           FontWeight="SemiBold" />
+                <TextBlock FontSize="17" FontWeight="SemiBold">
+                    <Run x:Name="BrandArabicRun" Text="كشّاف" FontWeight="Bold" /><Run Text=" — Kashaf" />
+                </TextBlock>
                 <TextBlock x:Name="VersionTextBlock"
                            Text="v1.0.0"
                            FontSize="12"

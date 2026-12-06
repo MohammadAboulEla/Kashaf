@@ -203,6 +203,26 @@ public partial class SettingsWindow : Window
 
         ApplySavedBounds(currentSettings);
         LoadFromSettings(currentSettings);
+        _ = ApplyBrandFontAsync();
+    }
+
+    private async Task ApplyBrandFontAsync()
+    {
+        try
+        {
+            BrandArabicRun.FontFamily = GoogleFontService.ResolveFontFamily("Cairo");
+            if (!GoogleFontService.HasCachedFont("Cairo") && await GoogleFontService.EnsureDownloadedAsync("Cairo"))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    BrandArabicRun.FontFamily = GoogleFontService.ResolveFontFamily("Cairo");
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("SettingsWindow.ApplyBrandFontAsync", ex);
+        }
     }
 
     public void ApplySavedBounds(AppSettings settings)
@@ -342,7 +362,7 @@ public partial class SettingsWindow : Window
             AutoCopyCheckBox.IsChecked = settings.AutoCopyTranslation;
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
-            AutoCheckUpdatesCheckBox.IsChecked = settings.AutoCheckUpdates;
+            NotifyOnUpdateCheckBox.IsChecked = settings.NotifyOnUpdate;
             RequireVisibleCursorCheckBox.IsChecked = settings.RequireVisibleCursor;
             ShowInScreenCaptureCheckBox.IsChecked = settings.ShowInScreenCapture;
 
@@ -378,6 +398,23 @@ public partial class SettingsWindow : Window
 
         UpdatePreview();
         UpdateSelectionPreview();
+        SetAvailableUpdate(_getAvailableUpdate?.Invoke());
+    }
+
+    public void SetAvailableUpdate(UpdateInfo? info)
+    {
+        if (UpdateAvailableButton is null)
+            return;
+
+        if (info?.IsUpdateAvailable == true)
+        {
+            UpdateAvailableButton.Content = $"Update available ({info.TagName})";
+            UpdateAvailableButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateAvailableButton.Visibility = Visibility.Collapsed;
+        }
     }
 
     public void ForceClose()
@@ -948,7 +985,7 @@ public partial class SettingsWindow : Window
             AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true,
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
-            AutoCheckUpdates = AutoCheckUpdatesCheckBox.IsChecked != false,
+            NotifyOnUpdate = NotifyOnUpdateCheckBox.IsChecked == true,
             WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice) is { IsUnsavedCustom: false } wt
                 ? wt.Theme.Id
                 : _lastWidgetPresetId,
@@ -1465,7 +1502,8 @@ public partial class SettingsWindow : Window
         CaptureShortcutExpander,
         LanguagesTranslatorExpander,
         PopupDismissalExpander,
-        AppScopeStartupExpander,
+        AppScopeExpander,
+        StartupBehaviorExpander,
         BackupRestoreExpander,
         PresetTypographyExpander,
         ShapeSpacingExpander,

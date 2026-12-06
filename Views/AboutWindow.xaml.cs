@@ -21,6 +21,27 @@ public partial class AboutWindow : Window
 
         if (cachedUpdate is not null)
             ApplyUpdateInfo(cachedUpdate);
+
+        _ = ApplyBrandFontAsync();
+    }
+
+    private async Task ApplyBrandFontAsync()
+    {
+        try
+        {
+            BrandArabicRun.FontFamily = GoogleFontService.ResolveFontFamily("Cairo");
+            if (!GoogleFontService.HasCachedFont("Cairo") && await GoogleFontService.EnsureDownloadedAsync("Cairo"))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    BrandArabicRun.FontFamily = GoogleFontService.ResolveFontFamily("Cairo");
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("AboutWindow.ApplyBrandFontAsync", ex);
+        }
     }
 
     private void ApplyUpdateInfo(UpdateInfo info)
