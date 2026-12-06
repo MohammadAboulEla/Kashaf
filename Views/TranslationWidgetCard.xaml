@@ -104,8 +104,7 @@
                            Foreground="#FFFFFFFF"
                            FontSize="17"
                            FontWeight="Medium"
-                           TextWrapping="Wrap"
-                           LineHeight="26" />
+                           TextWrapping="Wrap" />
             </StackPanel>
         </Grid>
     </Border>

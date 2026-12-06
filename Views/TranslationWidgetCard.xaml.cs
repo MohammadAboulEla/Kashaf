@@ -24,6 +24,7 @@ public partial class TranslationWidgetCard : WpfUserControl
         ShadowDepth = 4,
         Color = WpfColor.FromRgb(0, 0, 0)
     };
+    private bool _showActionButtons = true;
 
     public event Action? RefreshClicked;
     public event Action? CloseClicked;
@@ -73,6 +74,16 @@ public partial class TranslationWidgetCard : WpfUserControl
 
         SourceTextBlock.Foreground = ParseBrush(theme.SourceForeground, WpfBrushes.LightGray);
         SourceTextBlock.Visibility = showOriginalText ? Visibility.Visible : Visibility.Collapsed;
+
+        _showActionButtons = theme.ShowActionButtons;
+        RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+        CloseButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+        SourceTextBlock.Margin = _showActionButtons ? new Thickness(0, 0, 10, 0) : new Thickness(0);
+        SourceTextBlock.TextAlignment = _showActionButtons ? TextAlignment.Left : TextAlignment.Center;
+        SourceTextBlock.HorizontalAlignment = _showActionButtons ? System.Windows.HorizontalAlignment.Stretch : System.Windows.HorizontalAlignment.Center;
+        TranslatedTextBlock.TextAlignment = _showActionButtons ? TextAlignment.Left : TextAlignment.Center;
+        TranslatedTextBlock.HorizontalAlignment = _showActionButtons ? System.Windows.HorizontalAlignment.Stretch : System.Windows.HorizontalAlignment.Center;
+        HeaderGrid.Visibility = (showOriginalText || _showActionButtons) ? Visibility.Visible : Visibility.Collapsed;
         HeaderGrid.Margin = showOriginalText ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 2);
 
         TranslatedTextBlock.Foreground = ParseBrush(theme.TranslationForeground, WpfBrushes.White);
@@ -95,7 +106,10 @@ public partial class TranslationWidgetCard : WpfUserControl
         TranslatedTextBlock.FontFamily = GoogleFontService.ResolveFontFamily(fontFamily);
         TranslatedTextBlock.FontSize = clampedSize;
         TranslatedTextBlock.FontWeight = ParseFontWeight(fontWeight);
-        TranslatedTextBlock.LineHeight = Math.Round(clampedSize * 1.5);
+        TranslatedTextBlock.LineHeight = double.NaN;
+        TranslatedTextBlock.Padding = (!showOriginalText && !_showActionButtons)
+            ? new Thickness(0, 2, 0, 0)
+            : new Thickness(0);
     }
 
     public void SetContent(string sourceText, string translatedText, bool isRtl, bool canRefresh, bool showClose = true)
@@ -106,7 +120,8 @@ public partial class TranslationWidgetCard : WpfUserControl
 
         RefreshButton.IsEnabled = canRefresh;
         RefreshButton.Opacity = canRefresh ? 1.0 : 0.45;
-        CloseButton.Visibility = showClose ? Visibility.Visible : Visibility.Collapsed;
+        RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+        CloseButton.Visibility = (_showActionButtons && showClose) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnRefreshMouseDown(object sender, MouseButtonEventArgs e)

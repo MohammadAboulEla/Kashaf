@@ -20,6 +20,7 @@ public sealed record WidgetTheme
     public string Padding { get; init; } = "14,10";
     public double ShadowOpacity { get; init; } = 0.45;
     public double ShadowBlur { get; init; } = 16.0;
+    public bool ShowActionButtons { get; init; } = true;
 }
 
 public static class WidgetThemeRegistry

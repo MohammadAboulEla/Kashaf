@@ -133,6 +133,7 @@ public partial class SettingsWindow : Window
     private List<SelectionStyle> _savedSelectionStyles = [];
     private string _lastWidgetPresetId = "midnight";
     private string _lastSelectionPresetId = "ocean-blue";
+    private readonly HashSet<string> _collapsedSections = new(StringComparer.OrdinalIgnoreCase);
     private Rect? _lastNormalBounds;
     private List<int> _selectedTriggerKeys = [TriggerKeyHelper.VK_SHIFT];
     private readonly HashSet<int> _recordingHeldKeys = [];
@@ -178,7 +179,7 @@ public partial class SettingsWindow : Window
         AppScopeModeCombo.ItemsSource = AppScopeChoices;
 
         var ocrChoices = ocrLanguages
-            .Select(l => new LanguageChoice(l.Tag, $"{l.DisplayName} ({l.Tag})"))
+            .Select(l => new LanguageChoice(l.Tag, FormatOcrLanguageDisplay(l.Tag, l.DisplayName)))
             .ToList();
         if (ocrChoices.Count == 0)
             ocrChoices.Add(new LanguageChoice("en-US", "English (en-US)"));
@@ -239,6 +240,10 @@ public partial class SettingsWindow : Window
             settings.SettingsWindowWidth = rect.Width;
             settings.SettingsWindowHeight = rect.Height;
         }
+
+        settings.CollapsedSections = _collapsedSections
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private void OnWindowBoundsChanged(object? sender, EventArgs e)
@@ -344,6 +349,21 @@ public partial class SettingsWindow : Window
 
             FontStatusText.Visibility = Visibility.Collapsed;
             UpdateSliderLabels();
+
+            _collapsedSections.Clear();
+            if (settings.CollapsedSections is not null)
+            {
+                foreach (var key in settings.CollapsedSections)
+                {
+                    if (!string.IsNullOrWhiteSpace(key))
+                        _collapsedSections.Add(key);
+                }
+            }
+            foreach (var expander in GetSectionExpanders())
+            {
+                if (expander.Tag is string key)
+                    expander.IsExpanded = !_collapsedSections.Contains(key);
+            }
         }
         finally
         {
@@ -401,6 +421,7 @@ public partial class SettingsWindow : Window
 
         ShadowBlurSlider.Value = Math.Clamp(theme.ShadowBlur, 0, 32);
         ShadowOpacitySlider.Value = Math.Clamp(Math.Round(theme.ShadowOpacity * 100.0), 0, 100);
+        ShowActionButtonsCheckBox.IsChecked = theme.ShowActionButtons;
     }
 
     private WidgetTheme BuildThemeFromDesignUi()
@@ -431,7 +452,8 @@ public partial class SettingsWindow : Window
                 : null,
             Padding = $"{padH},{padV}",
             ShadowOpacity = ShadowOpacitySlider.Value / 100.0,
-            ShadowBlur = ShadowBlurSlider.Value
+            ShadowBlur = ShadowBlurSlider.Value,
+            ShowActionButtons = ShowActionButtonsCheckBox.IsChecked != false
         };
     }
 
@@ -920,7 +942,8 @@ public partial class SettingsWindow : Window
             RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false,
             ShowInScreenCapture = ShowInScreenCaptureCheckBox.IsChecked == true,
             AppScopeMode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps,
-            ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList()
+            ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList(),
+            CollapsedSections = _collapsedSections.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
         };
         CaptureBoundsInto(settings);
         return settings;
@@ -1389,6 +1412,38 @@ public partial class SettingsWindow : Window
         dialog.Loaded += (_, _) => inputBox.Focus();
 
         return dialog.ShowDialog() == true ? inputBox.Text.Trim() : null;
+    }
+
+    private static string FormatOcrLanguageDisplay(string tag, string displayName)
+    {
+        var parenIdx = displayName.IndexOf('(');
+        var baseName = parenIdx > 0 ? displayName[..parenIdx].Trim() : displayName.Trim();
+        var displayTag = tag.StartsWith("ar", StringComparison.OrdinalIgnoreCase) ? "ar-EG" : tag;
+        return $"{baseName} ({displayTag})";
+    }
+
+    private IEnumerable<Expander> GetSectionExpanders() =>
+    [
+        CaptureShortcutExpander,
+        LanguagesTranslatorExpander,
+        PopupDismissalExpander,
+        AppScopeStartupExpander,
+        PresetTypographyExpander,
+        ShapeSpacingExpander,
+        ColorsExpander,
+        EffectsDisplayExpander,
+        SelectionRectangleExpander
+    ];
+
+    private void OnSectionExpanderChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading || sender is not Expander expander || expander.Tag is not string key)
+            return;
+
+        if (expander.IsExpanded)
+            _collapsedSections.Remove(key);
+        else
+            _collapsedSections.Add(key);
     }
 
     private static void UpdateSwatch(WpfButton swatch, string colorText)

@@ -16,19 +16,74 @@
         Deactivated="OnWindowDeactivated"
         Closing="OnWindowClosing">
     <Window.Resources>
-        <Style x:Key="SectionCardStyle" TargetType="Border">
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14,12" />
+        <Style x:Key="SectionExpanderStyle"
+               TargetType="Expander"
+               BasedOn="{StaticResource {x:Type Expander}}">
             <Setter Property="Margin" Value="0,0,0,10" />
-            <Setter Property="Background" Value="#12808080" />
-            <Setter Property="BorderBrush" Value="#24808080" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
-        <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,10" />
-            <Setter Property="Opacity" Value="0.92" />
+            <Setter Property="IsExpanded" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <Border CornerRadius="8"
+                                Background="#12808080"
+                                BorderBrush="#24808080"
+                                BorderThickness="1">
+                            <StackPanel>
+                                <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              Background="Transparent"
+                                              BorderThickness="0"
+                                              Padding="14,11"
+                                              HorizontalAlignment="Stretch"
+                                              HorizontalContentAlignment="Stretch"
+                                              Cursor="Hand"
+                                              Focusable="False">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="Chevron"
+                                                               Grid.Column="0"
+                                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                               Text="&#xE70D;"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Opacity="0.9"
+                                                               Margin="0,0,8,0"
+                                                               VerticalAlignment="Center" />
+                                                    <ContentPresenter Grid.Column="1"
+                                                                      VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="False">
+                                                    <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                    <TextBlock Text="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Opacity="0.92" />
+                                </ToggleButton>
+                                <ContentPresenter x:Name="ExpandSite"
+                                                  Margin="14,0,14,12"
+                                                  Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5" />
@@ -119,24 +174,14 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Vertical">
-                <TextBlock Text="كشّاف — Kashaf"
-                           FontSize="18"
-                           FontWeight="SemiBold" />
-                <TextBlock Text="Hold-and-drag screen translator"
-                           FontSize="11.5"
-                           Opacity="0.65" />
-            </StackPanel>
-            <CheckBox x:Name="EnabledCheckBox"
-                      Grid.Column="1"
-                      Content="Enable OCR Capture"
-                      VerticalAlignment="Center" />
-        </Grid>
+        <StackPanel Grid.Row="0" Margin="0,0,0,12" Orientation="Vertical">
+            <TextBlock Text="كشّاف — Kashaf"
+                       FontSize="18"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="Hold-and-drag screen translator"
+                       FontSize="11.5"
+                       Opacity="0.65" />
+        </StackPanel>
 
         <!-- 2-Tab Content -->
         <TabControl Grid.Row="1" Style="{StaticResource SegmentedTabControlStyle}">
@@ -158,9 +203,16 @@
                     <!-- Right margin keeps Fluent overlay scrollbar clear of all controls -->
                     <StackPanel Margin="0,0,16,0">
                         <!-- Card 1: Capture & Shortcut -->
-                        <Border Style="{StaticResource SectionCardStyle}">
+                        <Expander x:Name="CaptureShortcutExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Capture &amp; Shortcut"
+                                  Tag="CaptureShortcut"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
-                                <TextBlock Text="Capture &amp; Shortcut" Style="{StaticResource SectionTitleStyle}" />
+                                <CheckBox x:Name="EnabledCheckBox"
+                                          Margin="0,0,0,10"
+                                          Content="Enable OCR Capture" />
 
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
@@ -218,12 +270,16 @@
                                           Content="Show in screen recordings / screenshots"
                                           ToolTip="Allows the selection box and translation card to appear in screen recordings (Snipping Tool, OBS, etc.)." />
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- Card 2: Languages & Translator -->
-                        <Border Style="{StaticResource SectionCardStyle}">
+                        <Expander x:Name="LanguagesTranslatorExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Languages &amp; Translator"
+                                  Tag="LanguagesTranslator"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
-                                <TextBlock Text="Languages &amp; Translator" Style="{StaticResource SectionTitleStyle}" />
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -290,12 +346,16 @@
                                              VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- Card 3: Popup & Dismissal -->
-                        <Border Style="{StaticResource SectionCardStyle}">
+                        <Expander x:Name="PopupDismissalExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Popup &amp; Dismissal"
+                                  Tag="PopupDismissal"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
-                                <TextBlock Text="Popup &amp; Dismissal" Style="{StaticResource SectionTitleStyle}" />
 
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
@@ -356,12 +416,17 @@
                                                VerticalAlignment="Center" />
                                 </Grid>
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- Card 4: Application Scope & Startup -->
-                        <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                        <Expander x:Name="AppScopeStartupExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Margin="0"
+                                  Header="Application Scope &amp; Startup"
+                                  Tag="AppScopeStartup"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
                             <StackPanel>
-                                <TextBlock Text="Application Scope &amp; Startup" Style="{StaticResource SectionTitleStyle}" />
 
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -450,7 +515,7 @@
                                               Content="Start minimized to tray" />
                                 </Grid>
                             </StackPanel>
-                        </Border>
+                        </Expander>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -492,9 +557,13 @@
                                   HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="0,0,16,0">
                             <!-- Card 1: Preset & Typography -->
-                            <Border Style="{StaticResource SectionCardStyle}">
+                            <Expander x:Name="PresetTypographyExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Header="Preset &amp; Typography"
+                                      Tag="PresetTypography"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Preset &amp; Typography" Style="{StaticResource SectionTitleStyle}" />
 
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
@@ -565,12 +634,16 @@
                                                    VerticalAlignment="Center" />
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </Expander>
 
                             <!-- Card 2: Shape & Spacing -->
-                            <Border Style="{StaticResource SectionCardStyle}">
+                            <Expander x:Name="ShapeSpacingExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Header="Shape &amp; Spacing"
+                                      Tag="ShapeSpacing"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Shape &amp; Spacing" Style="{StaticResource SectionTitleStyle}" />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -643,12 +716,16 @@
                                         <TextBlock x:Name="MaxWidthValueText" Grid.Column="2" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </Expander>
 
                             <!-- Card 3: Colors -->
-                            <Border Style="{StaticResource SectionCardStyle}">
+                            <Expander x:Name="ColorsExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Header="Colors"
+                                      Tag="Colors"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Colors" Style="{StaticResource SectionTitleStyle}" />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -774,12 +851,16 @@
                                         <TextBox x:Name="AccentColorBox" Grid.Column="3" VerticalContentAlignment="Center" TextChanged="OnColorTextChanged" />
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </Expander>
 
                             <!-- Card 4: Effects & Display -->
-                            <Border Style="{StaticResource SectionCardStyle}">
+                            <Expander x:Name="EffectsDisplayExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Header="Effects &amp; Display"
+                                      Tag="EffectsDisplay"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Effects &amp; Display" Style="{StaticResource SectionTitleStyle}" />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -797,6 +878,13 @@
                                                   Checked="OnShadowCheckChanged"
                                                   Unchecked="OnShadowCheckChanged" />
                                     </Grid>
+
+                                    <CheckBox x:Name="ShowActionButtonsCheckBox"
+                                              Margin="0,0,0,8"
+                                              Content="Show close &amp; refresh buttons"
+                                              ToolTip="Uncheck for a minimal card; dismiss using auto-hide timer, mouse movement, or Esc."
+                                              Checked="OnDesignCheckChanged"
+                                              Unchecked="OnDesignCheckChanged" />
 
                                     <Grid x:Name="ShadowOptionsPanel">
                                         <Grid.ColumnDefinitions>
@@ -828,12 +916,17 @@
                                         </Grid>
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </Expander>
 
                             <!-- Card 5: Selection Rectangle -->
-                            <Border Style="{StaticResource SectionCardStyle}" Margin="0">
+                            <Expander x:Name="SelectionRectangleExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Margin="0"
+                                      Header="Selection Rectangle"
+                                      Tag="SelectionRectangle"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
-                                    <TextBlock Text="Selection Rectangle" Style="{StaticResource SectionTitleStyle}" />
 
                                     <Border Height="56"
                                             Margin="0,0,0,10"
@@ -975,7 +1068,7 @@
                                               Checked="OnSelectionCheckChanged"
                                               Unchecked="OnSelectionCheckChanged" />
                                 </StackPanel>
-                            </Border>
+                            </Expander>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

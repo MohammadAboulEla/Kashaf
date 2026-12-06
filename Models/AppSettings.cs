@@ -86,4 +86,5 @@ public sealed class AppSettings
     public double? SettingsWindowTop { get; set; }
     public double? SettingsWindowWidth { get; set; }
     public double? SettingsWindowHeight { get; set; }
+    public List<string> CollapsedSections { get; set; } = [];
 }
