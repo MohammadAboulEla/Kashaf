@@ -142,6 +142,7 @@ public partial class TranslationPopupWindow : Window
     {
         _autoHideTimer.Stop();
         _mouseAwayTimer.Stop();
+        WidgetCard.StopLoadingAnimation();
         if (IsVisible)
             Hide();
     }
@@ -182,9 +183,10 @@ public partial class TranslationPopupWindow : Window
         string fontWeight,
         bool showOriginalText,
         bool showShadow,
-        double lineHeightMultiplier = 1.35)
+        double lineHeightMultiplier = 1.35,
+        PopupTextAlignmentOption textAlignment = PopupTextAlignmentOption.Auto)
     {
-        WidgetCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginalText, showShadow, lineHeightMultiplier);
+        WidgetCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginalText, showShadow, lineHeightMultiplier, textAlignment);
     }
 
     public void SetPlacement(
@@ -205,20 +207,26 @@ public partial class TranslationPopupWindow : Window
         _lastAnchor = physicalAnchor;
         _hasResult = false;
 
-        WidgetCard.SetContent(sourceText, "...", isRtl: false, canRefresh: false);
+        WidgetCard.SetLoading(sourceText);
 
         _autoHideTimer.Stop();
         _mouseAwayTimer.Stop();
         PositionAndShow(physicalAnchor);
     }
 
-    public void ShowResult(string sourceText, string translatedText, string targetLang, int durationSeconds)
+    public void ShowResult(
+        string sourceText,
+        string translatedText,
+        string targetLang,
+        int durationSeconds,
+        bool? detectedCentered = null,
+        IReadOnlyList<StyledTextSegment>? segments = null)
     {
         _durationSeconds = durationSeconds;
         _hasResult = true;
 
         var isRtl = IsRtlLanguage(targetLang);
-        WidgetCard.SetContent(sourceText, translatedText, isRtl, canRefresh: true);
+        WidgetCard.SetContent(sourceText, translatedText, isRtl, canRefresh: true, showClose: true, detectedCentered: detectedCentered, segments: segments);
 
         UpdateLayout();
         PositionAndShow(_lastAnchor);

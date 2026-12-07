@@ -29,6 +29,7 @@ public partial class App : WpfApp
     private readonly SettingsService _settingsService = new();
     private readonly OcrService _ocrService = new();
     private readonly TranslationService _translationService = new();
+    private readonly LlamaServerService _llamaServerService = new();
 
     private AppSettings _settings = new();
     private UpdateInfo? _availableUpdate;
@@ -46,6 +47,9 @@ public partial class App : WpfApp
     private Drawing.Point _lastEndPoint;
     private bool _hasLastCapture;
     private string _lastOcrText = string.Empty;
+    private bool? _lastOcrIsCentered;
+    private string? _lastTaggedOcrText;
+    private IReadOnlyList<string>? _lastHighlightPalette;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -99,6 +103,13 @@ public partial class App : WpfApp
         var initialOcrLang = _settings.OcrLanguage;
         _ = Task.Run(() => _ocrService.WarmUp(initialOcrLang));
         _translationService.WarmUp();
+
+        if (_settings.LlamaAutoStart &&
+            !string.IsNullOrWhiteSpace(_settings.LlamaServerExePath) &&
+            !string.IsNullOrWhiteSpace(_settings.LlamaModelPath))
+        {
+            _ = _llamaServerService.StartAsync(_settings);
+        }
 
         var launchedForTray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!launchedForTray && !_settings.StartMinimizedToTray)
@@ -236,7 +247,8 @@ public partial class App : WpfApp
                     win.CaptureBoundsInto(_settings);
                     _settingsService.Save(_settings);
                 },
-                () => _availableUpdate);
+                () => _availableUpdate,
+                _llamaServerService);
             if (_wpfAppIcon is not null)
                 _settingsWindow.Icon = _wpfAppIcon;
         }
@@ -294,7 +306,8 @@ public partial class App : WpfApp
             settings.PopupFontWeight,
             settings.ShowOriginalText,
             settings.ShowWidgetShadow,
-            settings.PopupLineHeight);
+            settings.PopupLineHeight,
+            settings.PopupTextAlignment);
 
         if (GoogleFontService.IsGoogleFont(settings.PopupFontFamily) &&
             !GoogleFontService.HasCachedFont(settings.PopupFontFamily))
@@ -321,7 +334,8 @@ public partial class App : WpfApp
                             _settings.PopupFontWeight,
                             _settings.ShowOriginalText,
                             _settings.ShowWidgetShadow,
-                            _settings.PopupLineHeight);
+                            _settings.PopupLineHeight,
+                            _settings.PopupTextAlignment);
                     }
                 });
             }
@@ -467,46 +481,73 @@ public partial class App : WpfApp
             _popupWindow?.SetPlacement(startPoint, endPoint, rect, _settings.PopupPosition);
 
             var useSmartColors = _settings.UseSmartColors;
+            var preserveHighlights = _settings.PreserveHighlightColors;
             var activeTheme = ResolveWidgetTheme(_settings);
             (string BackgroundHex, string TextHex)? smartColors = null;
 
-            using var softwareBitmap = await Task.Run(() =>
+            Drawing.Bitmap? capturedBitmap = null;
+            try
             {
-                using var bitmap = ScreenCaptureService.CaptureRegion(rect);
-                if (useSmartColors)
+                var softwareBitmap = await Task.Run(() =>
                 {
-                    var alpha = SmartColorService.ExtractAlpha(activeTheme.Background);
-                    smartColors = SmartColorService.ExtractColors(bitmap, alpha);
+                    var bmp = ScreenCaptureService.CaptureRegion(rect);
+                    if (useSmartColors)
+                    {
+                        var alpha = SmartColorService.ExtractAlpha(activeTheme.Background);
+                        smartColors = SmartColorService.ExtractColors(bmp, alpha);
+                    }
+                    var sw = OcrService.ToSoftwareBitmap(bmp);
+                    if (preserveHighlights)
+                        capturedBitmap = bmp;
+                    else
+                        bmp.Dispose();
+                    return sw;
+                }, ct);
+
+                using var _ = softwareBitmap;
+
+                if (smartColors is { } sc)
+                {
+                    _popupWindow?.ApplyAppearance(
+                        activeTheme with { Background = sc.BackgroundHex, TranslationForeground = sc.TextHex },
+                        _settings.PopupFontFamily,
+                        _settings.PopupFontSize,
+                        _settings.PopupFontWeight,
+                        _settings.ShowOriginalText,
+                        _settings.ShowWidgetShadow,
+                        _settings.PopupLineHeight,
+                        _settings.PopupTextAlignment);
                 }
-                return OcrService.ToSoftwareBitmap(bitmap);
-            }, ct);
 
-            if (smartColors is { } sc)
-            {
-                _popupWindow?.ApplyAppearance(
-                    activeTheme with { Background = sc.BackgroundHex, TranslationForeground = sc.TextHex },
-                    _settings.PopupFontFamily,
-                    _settings.PopupFontSize,
-                    _settings.PopupFontWeight,
-                    _settings.ShowOriginalText,
-                    _settings.ShowWidgetShadow,
-                    _settings.PopupLineHeight);
+                var ocrResult = await _ocrService.RecognizeDetailedAsync(
+                    softwareBitmap,
+                    _settings.OcrLanguage,
+                    capturedBitmap,
+                    preserveHighlights);
+                var ocrText = ocrResult.Text;
+
+                if (ct.IsCancellationRequested)
+                    return;
+
+                if (string.IsNullOrWhiteSpace(ocrText))
+                {
+                    _lastOcrText = string.Empty;
+                    _lastOcrIsCentered = null;
+                    _lastTaggedOcrText = null;
+                    _lastHighlightPalette = null;
+                    return;
+                }
+
+                _lastOcrText = ocrText;
+                _lastOcrIsCentered = ocrResult.IsCentered;
+                _lastTaggedOcrText = ocrResult.TaggedText;
+                _lastHighlightPalette = ocrResult.HighlightPalette;
+                await TranslateAndShowAsync(ocrText, endPoint, ct);
             }
-
-            var ocrText = await _ocrService.RecognizeAsync(softwareBitmap, _settings.OcrLanguage);
-
-            if (ct.IsCancellationRequested)
-                return;
-
-            if (string.IsNullOrWhiteSpace(ocrText))
+            finally
             {
-                _lastOcrText = string.Empty;
-                _popupWindow?.ShowError(endPoint, "Kashaf", "No text detected in selected region.", _settings.PopupDurationSeconds);
-                return;
+                capturedBitmap?.Dispose();
             }
-
-            _lastOcrText = ocrText;
-            await TranslateAndShowAsync(ocrText, endPoint, ct);
         }
         catch (OperationCanceledException)
         {
@@ -531,8 +572,14 @@ public partial class App : WpfApp
         {
             _popupWindow?.ShowLoading(endPoint, ocrText, _settings.PopupDurationSeconds);
 
+            var useTaggedInput = _settings.PreserveHighlightColors
+                && !string.IsNullOrWhiteSpace(_lastTaggedOcrText)
+                && _lastHighlightPalette is { Count: > 0 };
+
+            var inputToTranslate = useTaggedInput ? _lastTaggedOcrText! : ocrText;
+
             var (translated, _) = await _translationService.TranslateAsync(
-                ocrText,
+                inputToTranslate,
                 _settings.TargetLanguage,
                 "auto",
                 ct,
@@ -547,10 +594,19 @@ public partial class App : WpfApp
                 return;
             }
 
-            _popupWindow?.ShowResult(ocrText, translated, _settings.TargetLanguage, _settings.PopupDurationSeconds);
+            string displayText = translated;
+            IReadOnlyList<StyledTextSegment>? segments = null;
+            if (useTaggedInput)
+            {
+                var parsed = HighlightColorService.ParseTranslatedText(translated, _lastHighlightPalette!);
+                displayText = parsed.PlainText;
+                segments = parsed.Segments;
+            }
+
+            _popupWindow?.ShowResult(ocrText, displayText, _settings.TargetLanguage, _settings.PopupDurationSeconds, _lastOcrIsCentered, segments);
 
             if (_settings.AutoCopyTranslation)
-                await TryCopyToClipboardAsync(translated, ct);
+                await TryCopyToClipboardAsync(displayText, ct);
         }
         catch (OperationCanceledException)
         {
@@ -704,6 +760,7 @@ public partial class App : WpfApp
 
         _appIcon?.Dispose();
         _translationService.Dispose();
+        _llamaServerService.Dispose();
         _settingsWindow?.ForceClose();
         _overlayWindow?.Close();
         _popupWindow?.Close();

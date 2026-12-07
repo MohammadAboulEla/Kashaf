@@ -21,6 +21,15 @@ public enum PopupPositionOption
     BelowSelection
 }
 
+public enum PopupTextAlignmentOption
+{
+    Auto,
+    Smart,
+    Right,
+    Center,
+    Justify
+}
+
 public enum TargetScopeMode
 {
     AllApps,
@@ -53,11 +62,18 @@ public sealed class AppSettings
     public string OcrLanguage { get; set; } = "en-US";
     public string TargetLanguage { get; set; } = "ar";
     public TranslationProviderOption TranslationProvider { get; set; } = TranslationProviderOption.Bing;
-    public FallbackProviderOption FallbackProvider { get; set; } = FallbackProviderOption.Google;
+    public FallbackProviderOption FallbackProvider { get; set; } = FallbackProviderOption.Microsoft;
     public string LocalLlmBaseUrl { get; set; } = "http://127.0.0.1:8080/v1";
     public string LocalLlmModel { get; set; } = "local-model";
     public string LocalLlmSystemPrompt { get; set; } = "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation.";
     public double LocalLlmTemperature { get; set; } = 0.1;
+    public string LlamaServerExePath { get; set; } = string.Empty;
+    public string LlamaModelPath { get; set; } = string.Empty;
+    public int LlamaPort { get; set; } = 8080;
+    public int LlamaGpuLayers { get; set; } = 99;
+    public int LlamaCtxSize { get; set; } = 4096;
+    public string LlamaExtraArgs { get; set; } = string.Empty;
+    public bool LlamaAutoStart { get; set; } = false;
     public int MinDragDistance { get; set; } = 15;
     public int PopupDurationSeconds { get; set; } = 6;
     public bool AutoCopyTranslation { get; set; } = false;
@@ -72,10 +88,12 @@ public sealed class AppSettings
     public SelectionStyle? CustomSelectionStyle { get; set; }
     public List<SelectionStyle> SavedSelectionStyles { get; set; } = [];
     public bool UseSmartColors { get; set; } = false;
+    public bool PreserveHighlightColors { get; set; } = false;
     public int PopupMaxWidth { get; set; } = 420;
     public string PopupFontFamily { get; set; } = "Segoe UI";
     public int PopupFontSize { get; set; } = 17;
     public double PopupLineHeight { get; set; } = 1.35;
+    public PopupTextAlignmentOption PopupTextAlignment { get; set; } = PopupTextAlignmentOption.Smart;
     public string PopupFontWeight { get; set; } = "Medium";
     public bool ShowOriginalText { get; set; } = true;
     public bool ShowWidgetShadow { get; set; } = true;

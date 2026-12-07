@@ -30,6 +30,38 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Storyboard x:Key="TypingDotsStoryboard" Duration="0:0:1.05" RepeatBehavior="Forever">
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot1" Storyboard.TargetProperty="Opacity">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.00" Value="0.3" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.20" Value="1.0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.45" Value="0.3" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot1" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.00" Value="0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.20" Value="-4" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.45" Value="0" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot2" Storyboard.TargetProperty="Opacity">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.15" Value="0.3" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.35" Value="1.0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.60" Value="0.3" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot2" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.15" Value="0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.35" Value="-4" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.60" Value="0" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot3" Storyboard.TargetProperty="Opacity">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.30" Value="0.3" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.50" Value="1.0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.75" Value="0.3" />
+            </DoubleAnimationUsingKeyFrames>
+            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="LoadingDot3" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)">
+                <EasingDoubleKeyFrame KeyTime="0:0:0.30" Value="0" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.50" Value="-4" />
+                <EasingDoubleKeyFrame KeyTime="0:0:0.75" Value="0" />
+            </DoubleAnimationUsingKeyFrames>
+        </Storyboard>
     </UserControl.Resources>
     <Border x:Name="CardBorder"
             Margin="10"
@@ -106,6 +138,29 @@
                            FontWeight="Medium"
                            TextWrapping="Wrap"
                            LineStackingStrategy="BlockLineHeight" />
+
+                <StackPanel x:Name="LoadingDotsPanel"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Margin="0,6,0,4"
+                            Visibility="Collapsed">
+                    <Ellipse x:Name="LoadingDot1" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
+                        <Ellipse.RenderTransform>
+                            <TranslateTransform Y="0" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                    <Ellipse x:Name="LoadingDot2" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
+                        <Ellipse.RenderTransform>
+                            <TranslateTransform Y="0" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                    <Ellipse x:Name="LoadingDot3" Width="7" Height="7" Fill="#FFFFFFFF" Opacity="0.3">
+                        <Ellipse.RenderTransform>
+                            <TranslateTransform Y="0" />
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                </StackPanel>
             </StackPanel>
         </Grid>
     </Border>

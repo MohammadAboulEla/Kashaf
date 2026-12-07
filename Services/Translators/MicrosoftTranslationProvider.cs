@@ -44,6 +44,9 @@ public sealed class MicrosoftTranslationProvider : ITranslationProvider
             path += "&from=" + Uri.EscapeDataString(MapLanguageCode(sourceLang));
         }
 
+        if (text.Contains("<span id=\"k", StringComparison.OrdinalIgnoreCase))
+            path += "&textType=html";
+
         var signature = BuildSignature(path);
         var payloadJson = JsonSerializer.Serialize(new[] { new { Text = text } });
 

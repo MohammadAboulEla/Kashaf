@@ -1,6 +1,8 @@
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using Kashaf.Models;
 using Kashaf.Services;
@@ -24,8 +26,12 @@ public partial class TranslationWidgetCard : WpfUserControl
         ShadowDepth = 4,
         Color = WpfColor.FromRgb(0, 0, 0)
     };
+    private readonly Storyboard? _loadingStoryboard;
     private bool _showActionButtons = true;
     private Thickness _configuredPadding = new(14, 10, 14, 10);
+    private PopupTextAlignmentOption _textAlignment = PopupTextAlignmentOption.Auto;
+    private bool _lastIsRtl;
+    private bool? _detectedCentered;
 
     public event Action? RefreshClicked;
     public event Action? CloseClicked;
@@ -34,6 +40,7 @@ public partial class TranslationWidgetCard : WpfUserControl
     {
         InitializeComponent();
         CardBorder.Effect = _shadowEffect;
+        _loadingStoryboard = TryFindResource("TypingDotsStoryboard") as Storyboard;
     }
 
     public void ApplyStyle(
@@ -43,7 +50,8 @@ public partial class TranslationWidgetCard : WpfUserControl
         string fontWeight,
         bool showOriginalText,
         bool showShadow,
-        double lineHeightMultiplier = 1.35)
+        double lineHeightMultiplier = 1.35,
+        PopupTextAlignmentOption textAlignment = PopupTextAlignmentOption.Auto)
     {
         CardBorder.Background = ParseBrush(theme.Background, WpfBrushes.Black);
         CardBorder.BorderBrush = ParseBrush(theme.BorderBrush, WpfBrushes.Gray);
@@ -79,17 +87,16 @@ public partial class TranslationWidgetCard : WpfUserControl
         SourceTextBlock.Visibility = showOriginalText ? Visibility.Visible : Visibility.Collapsed;
 
         _showActionButtons = theme.ShowActionButtons;
+        _textAlignment = textAlignment;
         RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         SourceTextBlock.Margin = _showActionButtons ? new Thickness(0, 0, 10, 0) : new Thickness(0);
-        SourceTextBlock.TextAlignment = _showActionButtons ? TextAlignment.Left : TextAlignment.Center;
-        SourceTextBlock.HorizontalAlignment = _showActionButtons ? System.Windows.HorizontalAlignment.Stretch : System.Windows.HorizontalAlignment.Center;
-        TranslatedTextBlock.TextAlignment = _showActionButtons ? TextAlignment.Left : TextAlignment.Center;
-        TranslatedTextBlock.HorizontalAlignment = _showActionButtons ? System.Windows.HorizontalAlignment.Stretch : System.Windows.HorizontalAlignment.Center;
+        ApplyTextAlignment(_lastIsRtl);
         HeaderGrid.Visibility = (showOriginalText || _showActionButtons) ? Visibility.Visible : Visibility.Collapsed;
         HeaderGrid.Margin = showOriginalText ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 2);
 
         TranslatedTextBlock.Foreground = ParseBrush(theme.TranslationForeground, WpfBrushes.White);
+        LoadingDot1.Fill = LoadingDot2.Fill = LoadingDot3.Fill = TranslatedTextBlock.Foreground;
 
         var buttonFg = ParseBrush(theme.ButtonForeground, WpfBrushes.White);
         var buttonBg = ParseBrush(theme.ButtonBackground, WpfBrushes.Transparent);
@@ -114,6 +121,14 @@ public partial class TranslationWidgetCard : WpfUserControl
         var topCompensation = Math.Round(Math.Max(0, lineHeight - clampedSize) * 0.5);
         TranslatedTextBlock.Margin = new Thickness(0, -topCompensation, 0, 0);
         TranslatedTextBlock.Padding = new Thickness(0);
+
+        var dotSize = Math.Clamp(Math.Round(clampedSize * 0.38), 5, 11);
+        var dotGap = Math.Round(dotSize * 0.7);
+        LoadingDot1.Width = LoadingDot1.Height = dotSize;
+        LoadingDot2.Width = LoadingDot2.Height = dotSize;
+        LoadingDot3.Width = LoadingDot3.Height = dotSize;
+        LoadingDot1.Margin = new Thickness(0, 0, dotGap, 0);
+        LoadingDot2.Margin = new Thickness(0, 0, dotGap, 0);
     }
 
     public Thickness CardOuterMargin => CardBorder.Margin;
@@ -130,11 +145,69 @@ public partial class TranslationWidgetCard : WpfUserControl
             : VerticalAlignment.Top;
     }
 
-    public void SetContent(string sourceText, string translatedText, bool isRtl, bool canRefresh, bool showClose = true)
+    public void SetLoading(string sourceText, bool showClose = true)
     {
         SourceTextBlock.Text = sourceText;
+        TranslatedTextBlock.Inlines.Clear();
+        TranslatedTextBlock.Text = string.Empty;
+        TranslatedTextBlock.Visibility = Visibility.Collapsed;
+        LoadingDotsPanel.Visibility = Visibility.Visible;
+
+        RefreshButton.IsEnabled = false;
+        RefreshButton.Opacity = 0.45;
+        RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+        CloseButton.Visibility = (_showActionButtons && showClose) ? Visibility.Visible : Visibility.Collapsed;
+
+        _loadingStoryboard?.Begin(this, isControllable: true);
+    }
+
+    public void StopLoadingAnimation()
+    {
+        _loadingStoryboard?.Stop(this);
+        LoadingDotsPanel.Visibility = Visibility.Collapsed;
+        TranslatedTextBlock.Visibility = Visibility.Visible;
+    }
+
+    public void SetContent(
+        string sourceText,
+        string translatedText,
+        bool isRtl,
+        bool canRefresh,
+        bool showClose = true,
+        bool? detectedCentered = null,
+        IReadOnlyList<StyledTextSegment>? segments = null)
+    {
+        StopLoadingAnimation();
+        _lastIsRtl = isRtl;
+        _detectedCentered = detectedCentered;
+        SourceTextBlock.Text = sourceText;
         TranslatedTextBlock.FlowDirection = isRtl ? WpfFlowDirection.RightToLeft : WpfFlowDirection.LeftToRight;
-        TranslatedTextBlock.Text = isRtl ? AnchorRtlLines(translatedText) : translatedText;
+
+        if (segments is { Count: > 0 } && segments.Any(s => !string.IsNullOrEmpty(s.ColorHex)))
+        {
+            TranslatedTextBlock.Inlines.Clear();
+            var defaultFg = TranslatedTextBlock.Foreground;
+            for (var i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                var segText = seg.Text;
+                if (isRtl && i == segments.Count - 1)
+                    segText = AnchorRtlLines(segText);
+
+                var run = new Run(segText);
+                if (!string.IsNullOrEmpty(seg.ColorHex))
+                    run.Foreground = ParseBrush(seg.ColorHex, defaultFg);
+
+                TranslatedTextBlock.Inlines.Add(run);
+            }
+        }
+        else
+        {
+            TranslatedTextBlock.Inlines.Clear();
+            TranslatedTextBlock.Text = isRtl ? AnchorRtlLines(translatedText) : translatedText;
+        }
+
+        ApplyTextAlignment(isRtl);
 
         RefreshButton.IsEnabled = canRefresh;
         RefreshButton.Opacity = canRefresh ? 1.0 : 0.45;
@@ -153,6 +226,30 @@ public partial class TranslationWidgetCard : WpfUserControl
     {
         e.Handled = true;
         CloseClicked?.Invoke();
+    }
+
+    private void ApplyTextAlignment(bool isRtl)
+    {
+        var translatedAlign = _textAlignment switch
+        {
+            PopupTextAlignmentOption.Smart => _detectedCentered == true ? TextAlignment.Center : TextAlignment.Left,
+            PopupTextAlignmentOption.Center => TextAlignment.Center,
+            PopupTextAlignmentOption.Justify => TextAlignment.Justify,
+            // In WPF, TextAlignment.Left/Right are relative to FlowDirection, so Left in RTL is visually right-aligned.
+            PopupTextAlignmentOption.Right => isRtl ? TextAlignment.Left : TextAlignment.Right,
+            _ => _showActionButtons ? TextAlignment.Left : TextAlignment.Center
+        };
+
+        TranslatedTextBlock.TextAlignment = translatedAlign;
+        TranslatedTextBlock.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+
+        SourceTextBlock.TextAlignment = _textAlignment switch
+        {
+            PopupTextAlignmentOption.Center => TextAlignment.Center,
+            PopupTextAlignmentOption.Right => TextAlignment.Right,
+            _ => _showActionButtons ? TextAlignment.Left : TextAlignment.Center
+        };
+        SourceTextBlock.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
     }
 
     private static string AnchorRtlLines(string text)

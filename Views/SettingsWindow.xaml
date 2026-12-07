@@ -348,7 +348,103 @@
 
                                 <StackPanel x:Name="LocalLlmPanel" Margin="0,10,0,0" Visibility="Collapsed">
                                     <Separator Margin="0,0,0,8" Opacity="0.25" />
-                                    <TextBlock Text="Local LLM (llama-server / OpenAI-compatible)" Style="{StaticResource FieldLabelStyle}" FontWeight="SemiBold" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="LlamaToggleServerButton"
+                                                Grid.Column="0"
+                                                Content="Start Server"
+                                                Padding="12,4"
+                                                Click="OnLlamaToggleServerClick" />
+                                        <Border x:Name="LlamaStatusBadge"
+                                                Grid.Column="2"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                VerticalAlignment="Center"
+                                                Background="#22808080">
+                                            <TextBlock x:Name="LlamaStatusText"
+                                                       Text="Stopped"
+                                                       FontSize="11"
+                                                       Opacity="0.85" />
+                                        </Border>
+                                        <TextBlock Grid.Column="3"
+                                                   Text="Local llama.cpp Server Runner"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Opacity="0.85"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <TextBlock Text="llama-server.exe Path" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="LlamaExePathBox"
+                                                 Grid.Column="0"
+                                                 VerticalContentAlignment="Center" />
+                                        <Button Grid.Column="2"
+                                                Content="Browse"
+                                                Padding="10,4"
+                                                Click="OnBrowseLlamaExeClick" />
+                                    </Grid>
+
+                                    <TextBlock Text="GGUF Model File" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="LlamaModelPathBox"
+                                                 Grid.Column="0"
+                                                 VerticalContentAlignment="Center" />
+                                        <Button Grid.Column="2"
+                                                Content="Browse"
+                                                Padding="10,4"
+                                                Click="OnBrowseLlamaModelClick" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Port" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="LlamaPortBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="GPU Layers (-ngl)" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="LlamaGpuLayersBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Ctx Size (-c)" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="LlamaCtxSizeBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="Extra CLI Args (optional)" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="LlamaExtraArgsBox"
+                                             Margin="0,0,0,8"
+                                             VerticalContentAlignment="Center" />
+
+                                    <CheckBox x:Name="LlamaAutoStartCheckBox"
+                                              Margin="0,0,0,10"
+                                              Content="Auto-start llama-server.exe when Kashaf launches" />
+
+                                    <Separator Margin="0,0,0,8" Opacity="0.25" />
+                                    <TextBlock Text="API Connection" Style="{StaticResource FieldLabelStyle}" FontWeight="SemiBold" />
 
                                     <TextBlock Text="Base URL" Style="{StaticResource FieldLabelStyle}" />
                                     <TextBox x:Name="LocalLlmUrlBox"
@@ -382,77 +478,7 @@
                             </StackPanel>
                         </Expander>
 
-                        <!-- Card 3: Popup & Dismissal -->
-                        <Expander x:Name="PopupDismissalExpander"
-                                  Style="{StaticResource SectionExpanderStyle}"
-                                  Header="Popup &amp; Dismissal"
-                                  Tag="PopupDismissal"
-                                  Expanded="OnSectionExpanderChanged"
-                                  Collapsed="OnSectionExpanderChanged">
-                            <StackPanel>
-
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="115" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Popup Position" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="PopupPositionCombo" Grid.Column="1" />
-                                </Grid>
-
-                                <Grid Margin="0,0,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="115" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="56" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Auto-Hide Timer" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
-                                    <Slider x:Name="PopupDurationSlider"
-                                            Grid.Column="1"
-                                            Minimum="0"
-                                            Maximum="30"
-                                            TickFrequency="1"
-                                            IsSnapToTickEnabled="True"
-                                            VerticalAlignment="Center"
-                                            ValueChanged="OnPopupDurationChanged" />
-                                    <TextBlock x:Name="PopupDurationValueText"
-                                               Grid.Column="2"
-                                               FontSize="11.5"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-
-                                <CheckBox x:Name="AutoHideMouseMoveCheckBox"
-                                          Margin="0,0,0,6"
-                                          Content="Hide popup when mouse moves away"
-                                          Checked="OnAutoHideMouseMoveChanged"
-                                          Unchecked="OnAutoHideMouseMoveChanged" />
-
-                                <Grid x:Name="AutoHideDistancePanel" Margin="22,0,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="93" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="56" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Away Distance" FontSize="11.5" Opacity="0.78" VerticalAlignment="Center" />
-                                    <Slider x:Name="AutoHideMouseDistanceSlider"
-                                            Grid.Column="1"
-                                            Minimum="60"
-                                            Maximum="600"
-                                            TickFrequency="10"
-                                            IsSnapToTickEnabled="True"
-                                            VerticalAlignment="Center"
-                                            ValueChanged="OnAutoHideDistanceChanged" />
-                                    <TextBlock x:Name="AutoHideMouseDistanceValueText"
-                                               Grid.Column="2"
-                                               FontSize="11.5"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-                            </StackPanel>
-                        </Expander>
-
-                        <!-- Card 4: Application Scope -->
+                        <!-- Card 3: Application Scope -->
                         <Expander x:Name="AppScopeExpander"
                                   Style="{StaticResource SectionExpanderStyle}"
                                   Header="Application Scope"
@@ -723,6 +749,17 @@
                                                    HorizontalAlignment="Right"
                                                    VerticalAlignment="Center" />
                                     </Grid>
+
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Text Align" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="TextAlignCombo"
+                                                  Grid.Column="1"
+                                                  SelectionChanged="OnAppearanceChanged" />
+                                    </Grid>
                                 </StackPanel>
                             </Expander>
 
@@ -817,9 +854,13 @@
                                       Collapsed="OnSectionExpanderChanged">
                                 <StackPanel>
                                     <CheckBox x:Name="UseSmartColorsCheckBox"
-                                              Margin="0,0,0,10"
+                                              Margin="0,0,0,6"
                                               Content="Use smart color system"
                                               ToolTip="Automatically detects background and text colors from each selected region and applies them to the widget background and translation text." />
+                                    <CheckBox x:Name="PreserveHighlightColorsCheckBox"
+                                              Margin="0,0,0,10"
+                                              Content="Preserve highlighted word colors"
+                                              ToolTip="Detects colored/highlighted words in the selected text and preserves their colors in the translation (works best with Bing, Microsoft, or Local LLM)." />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -1022,7 +1063,77 @@
                                 </StackPanel>
                             </Expander>
 
-                            <!-- Card 5: Selection Rectangle -->
+                            <!-- Card 5: Popup & Dismissal -->
+                            <Expander x:Name="PopupDismissalExpander"
+                                      Style="{StaticResource SectionExpanderStyle}"
+                                      Header="Popup &amp; Dismissal"
+                                      Tag="PopupDismissal"
+                                      Expanded="OnSectionExpanderChanged"
+                                      Collapsed="OnSectionExpanderChanged">
+                                <StackPanel>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Popup Position" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="PopupPositionCombo" Grid.Column="1" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="56" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Auto-Hide Timer" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
+                                        <Slider x:Name="PopupDurationSlider"
+                                                Grid.Column="1"
+                                                Minimum="0"
+                                                Maximum="30"
+                                                TickFrequency="1"
+                                                IsSnapToTickEnabled="True"
+                                                VerticalAlignment="Center"
+                                                ValueChanged="OnPopupDurationChanged" />
+                                        <TextBlock x:Name="PopupDurationValueText"
+                                                   Grid.Column="2"
+                                                   FontSize="11.5"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <CheckBox x:Name="AutoHideMouseMoveCheckBox"
+                                              Margin="0,0,0,6"
+                                              Content="Hide popup when mouse moves away"
+                                              Checked="OnAutoHideMouseMoveChanged"
+                                              Unchecked="OnAutoHideMouseMoveChanged" />
+
+                                    <Grid x:Name="AutoHideDistancePanel" Margin="22,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="93" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="56" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Away Distance" FontSize="11.5" Opacity="0.78" VerticalAlignment="Center" />
+                                        <Slider x:Name="AutoHideMouseDistanceSlider"
+                                                Grid.Column="1"
+                                                Minimum="60"
+                                                Maximum="600"
+                                                TickFrequency="10"
+                                                IsSnapToTickEnabled="True"
+                                                VerticalAlignment="Center"
+                                                ValueChanged="OnAutoHideDistanceChanged" />
+                                        <TextBlock x:Name="AutoHideMouseDistanceValueText"
+                                                   Grid.Column="2"
+                                                   FontSize="11.5"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+
+                            <!-- Card 6: Selection Rectangle -->
                             <Expander x:Name="SelectionRectangleExpander"
                                       Style="{StaticResource SectionExpanderStyle}"
                                       Margin="0"
@@ -1052,12 +1163,12 @@
 
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Selection Preset" VerticalAlignment="Center" />
+                                        <TextBlock Text="Selection Preset" Margin="0,0,10,0" VerticalAlignment="Center" />
                                         <ComboBox x:Name="SelectionStyleCombo"
                                                   Grid.Column="1"
                                                   SelectionChanged="OnSelectionPresetChanged" />

@@ -35,6 +35,8 @@ public sealed partial class LocalLlmTranslationProvider : ITranslationProvider
     {
         var targetName = ResolveLanguageName(targetLang);
         var prompt = _systemPrompt.Replace("{target}", targetName, StringComparison.OrdinalIgnoreCase);
+        if (text.Contains("<span id=\"k", StringComparison.OrdinalIgnoreCase))
+            prompt += " Preserve any <span id=\"k...\">...</span> tags around the corresponding translated words.";
 
         var endpoint = _baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
             ? _baseUrl

@@ -23,10 +23,18 @@ public static class SmartColorService
 
     public static (string BackgroundHex, string TextHex) ExtractColors(Drawing.Bitmap bitmap, byte backgroundAlpha = 0xF2)
     {
+        var (bg, fg) = ExtractRawColors(bitmap);
+        return (
+            $"#{backgroundAlpha:X2}{bg.R:X2}{bg.G:X2}{bg.B:X2}",
+            $"#FF{fg.R:X2}{fg.G:X2}{fg.B:X2}");
+    }
+
+    public static (Drawing.Color Background, Drawing.Color Foreground) ExtractRawColors(Drawing.Bitmap bitmap)
+    {
         var width = bitmap.Width;
         var height = bitmap.Height;
         if (width <= 0 || height <= 0)
-            return ($"#{backgroundAlpha:X2}202225", "#FFFFFFFF");
+            return (Drawing.Color.FromArgb(0x20, 0x22, 0x25), Drawing.Color.White);
 
         var rect = new Drawing.Rectangle(0, 0, width, height);
         var data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
@@ -136,9 +144,7 @@ public static class SmartColorService
                 fg = bgLum > 0.45 ? Drawing.Color.FromArgb(0x1C, 0x1C, 0x1C) : Drawing.Color.FromArgb(0xF5, 0xF5, 0xF5);
             }
 
-            return (
-                $"#{backgroundAlpha:X2}{bg.R:X2}{bg.G:X2}{bg.B:X2}",
-                $"#FF{fg.R:X2}{fg.G:X2}{fg.B:X2}");
+            return (bg, fg);
         }
         finally
         {

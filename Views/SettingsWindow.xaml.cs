@@ -40,6 +40,11 @@ public partial class SettingsWindow : Window
         public override string ToString() => DisplayName;
     }
 
+    private sealed record TextAlignChoice(PopupTextAlignmentOption Option, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
     private sealed record AppScopeChoice(TargetScopeMode Mode, string DisplayName)
     {
         public override string ToString() => DisplayName;
@@ -86,6 +91,15 @@ public partial class SettingsWindow : Window
         new(PopupPositionOption.StartPoint, "Near Start Point"),
         new(PopupPositionOption.AboveSelection, "Above Selected Area"),
         new(PopupPositionOption.BelowSelection, "Below Selected Area")
+    ];
+
+    private static readonly TextAlignChoice[] TextAlignChoices =
+    [
+        new(PopupTextAlignmentOption.Auto, "Auto (Default)"),
+        new(PopupTextAlignmentOption.Smart, "Smart (Auto-Detect)"),
+        new(PopupTextAlignmentOption.Right, "Right"),
+        new(PopupTextAlignmentOption.Center, "Center"),
+        new(PopupTextAlignmentOption.Justify, "Justify")
     ];
 
     private static readonly AppScopeChoice[] AppScopeChoices =
@@ -148,6 +162,7 @@ public partial class SettingsWindow : Window
     private readonly Action _onQuit;
     private readonly Action<SettingsWindow>? _onHidden;
     private readonly Func<UpdateInfo?>? _getAvailableUpdate;
+    private readonly LlamaServerService? _llamaServerService;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -157,7 +172,8 @@ public partial class SettingsWindow : Window
         Action onRestartAsAdmin,
         Action onQuit,
         Action<SettingsWindow>? onHidden = null,
-        Func<UpdateInfo?>? getAvailableUpdate = null)
+        Func<UpdateInfo?>? getAvailableUpdate = null,
+        LlamaServerService? llamaServerService = null)
     {
         InitializeComponent();
 
@@ -167,6 +183,12 @@ public partial class SettingsWindow : Window
         _onQuit = onQuit;
         _onHidden = onHidden;
         _getAvailableUpdate = getAvailableUpdate;
+        _llamaServerService = llamaServerService;
+        if (_llamaServerService is not null)
+        {
+            _llamaServerService.StateChanged += OnLlamaServerStateChanged;
+            UpdateLlamaServerStatus(_llamaServerService.State, _llamaServerService.StatusMessage);
+        }
 
         if (ElevationService.IsAdministrator())
         {
@@ -178,6 +200,7 @@ public partial class SettingsWindow : Window
         TranslationProviderCombo.ItemsSource = ProviderChoices;
         FallbackProviderCombo.ItemsSource = FallbackChoices;
         PopupPositionCombo.ItemsSource = PositionChoices;
+        TextAlignCombo.ItemsSource = TextAlignChoices;
         FontWeightCombo.ItemsSource = FontWeightsList;
         AppScopeModeCombo.ItemsSource = AppScopeChoices;
 
@@ -309,6 +332,13 @@ public partial class SettingsWindow : Window
             LocalLlmModelBox.Text = settings.LocalLlmModel;
             LocalLlmTempBox.Text = settings.LocalLlmTemperature.ToString("0.##", CultureInfo.InvariantCulture);
             LocalLlmPromptBox.Text = settings.LocalLlmSystemPrompt;
+            LlamaExePathBox.Text = settings.LlamaServerExePath;
+            LlamaModelPathBox.Text = settings.LlamaModelPath;
+            LlamaPortBox.Text = settings.LlamaPort.ToString(CultureInfo.InvariantCulture);
+            LlamaGpuLayersBox.Text = settings.LlamaGpuLayers.ToString(CultureInfo.InvariantCulture);
+            LlamaCtxSizeBox.Text = settings.LlamaCtxSize.ToString(CultureInfo.InvariantCulture);
+            LlamaExtraArgsBox.Text = settings.LlamaExtraArgs;
+            LlamaAutoStartCheckBox.IsChecked = settings.LlamaAutoStart;
             UpdateLocalLlmPanelVisibility();
 
             MinDragSlider.Value = Math.Clamp(settings.MinDragDistance, 8, 60);
@@ -354,8 +384,11 @@ public partial class SettingsWindow : Window
 
             FontSizeSlider.Value = Math.Clamp(settings.PopupFontSize, 12, 28);
             LineHeightSlider.Value = Math.Clamp(settings.PopupLineHeight, 1.0, 2.2);
+            TextAlignCombo.SelectedItem = TextAlignChoices.FirstOrDefault(x => x.Option == settings.PopupTextAlignment)
+                ?? TextAlignChoices[0];
             CoverSelectedAreaCheckBox.IsChecked = settings.CoverSelectedArea;
             UseSmartColorsCheckBox.IsChecked = settings.UseSmartColors;
+            PreserveHighlightColorsCheckBox.IsChecked = settings.PreserveHighlightColors;
 
             ShowOriginalCheckBox.IsChecked = settings.ShowOriginalText;
             ShowShadowCheckBox.IsChecked = settings.ShowWidgetShadow;
@@ -420,6 +453,8 @@ public partial class SettingsWindow : Window
 
     public void ForceClose()
     {
+        if (_llamaServerService is not null)
+            _llamaServerService.StateChanged -= OnLlamaServerStateChanged;
         _fontDownloadCts?.Cancel();
         StopPickAppTimer();
         CancelRecording();
@@ -952,8 +987,9 @@ public partial class SettingsWindow : Window
         var targetLang = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
         var isRtl = RtlLanguages.Contains(targetLang);
 
+        var textAlign = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto;
         PreviewCard.MaxWidth = MaxWidthSlider.Value;
-        PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow, lineHeight);
+        PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow, lineHeight, textAlign);
         if (isRtl)
             PreviewCard.SetContent("Adventure", "مغامرة", isRtl: true, canRefresh: true);
         else
@@ -970,7 +1006,7 @@ public partial class SettingsWindow : Window
             OcrLanguage = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US",
             TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar",
             TranslationProvider = (TranslationProviderCombo.SelectedItem as ProviderChoice)?.Option ?? TranslationProviderOption.Bing,
-            FallbackProvider = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option ?? FallbackProviderOption.Google,
+            FallbackProvider = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option ?? FallbackProviderOption.Microsoft,
             LocalLlmBaseUrl = string.IsNullOrWhiteSpace(LocalLlmUrlBox.Text) ? "http://127.0.0.1:8080/v1" : LocalLlmUrlBox.Text.Trim(),
             LocalLlmModel = string.IsNullOrWhiteSpace(LocalLlmModelBox.Text) ? "local-model" : LocalLlmModelBox.Text.Trim(),
             LocalLlmTemperature = double.TryParse(LocalLlmTempBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedTemp)
@@ -979,6 +1015,19 @@ public partial class SettingsWindow : Window
             LocalLlmSystemPrompt = string.IsNullOrWhiteSpace(LocalLlmPromptBox.Text)
                 ? "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation."
                 : LocalLlmPromptBox.Text.Trim(),
+            LlamaServerExePath = LlamaExePathBox.Text?.Trim() ?? string.Empty,
+            LlamaModelPath = LlamaModelPathBox.Text?.Trim() ?? string.Empty,
+            LlamaPort = int.TryParse(LlamaPortBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedPort)
+                ? Math.Clamp(parsedPort, 1, 65535)
+                : 8080,
+            LlamaGpuLayers = int.TryParse(LlamaGpuLayersBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedNgl)
+                ? Math.Clamp(parsedNgl, 0, 999)
+                : 99,
+            LlamaCtxSize = int.TryParse(LlamaCtxSizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCtx)
+                ? Math.Clamp(parsedCtx, 256, 131072)
+                : 4096,
+            LlamaExtraArgs = LlamaExtraArgsBox.Text?.Trim() ?? string.Empty,
+            LlamaAutoStart = LlamaAutoStartCheckBox.IsChecked == true,
             MinDragDistance = (int)MinDragSlider.Value,
             PopupDurationSeconds = (int)PopupDurationSlider.Value,
             AutoHideOnMouseMove = AutoHideMouseMoveCheckBox.IsChecked == true,
@@ -1001,9 +1050,11 @@ public partial class SettingsWindow : Window
             PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
             CoverSelectedArea = CoverSelectedAreaCheckBox.IsChecked == true,
             UseSmartColors = UseSmartColorsCheckBox.IsChecked == true,
+            PreserveHighlightColors = PreserveHighlightColorsCheckBox.IsChecked == true,
             PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
             PopupFontSize = (int)FontSizeSlider.Value,
             PopupLineHeight = Math.Round(LineHeightSlider.Value, 2),
+            PopupTextAlignment = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto,
             PopupFontWeight = FontWeightCombo.SelectedItem as string ?? "Medium",
             ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
             ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false,
@@ -1637,6 +1688,73 @@ public partial class SettingsWindow : Window
         {
             System.Windows.MessageBox.Show(this, $"Failed to import settings: {ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void OnLlamaServerStateChanged(LlamaServerState state, string message)
+    {
+        Dispatcher.BeginInvoke(() => UpdateLlamaServerStatus(state, message));
+    }
+
+    private void UpdateLlamaServerStatus(LlamaServerState state, string message)
+    {
+        if (LlamaStatusText is null || LlamaToggleServerButton is null || LlamaStatusBadge is null)
+            return;
+
+        LlamaStatusText.Text = message;
+        LlamaToggleServerButton.Content = state is LlamaServerState.Running or LlamaServerState.Starting
+            ? "Stop Server"
+            : "Start Server";
+
+        LlamaStatusBadge.Background = state switch
+        {
+            LlamaServerState.Running => new SolidColorBrush(WpfColor.FromArgb(0x33, 0x10, 0xB9, 0x81)),
+            LlamaServerState.Starting => new SolidColorBrush(WpfColor.FromArgb(0x33, 0xF5, 0x9E, 0x0B)),
+            LlamaServerState.Error => new SolidColorBrush(WpfColor.FromArgb(0x33, 0xEF, 0x44, 0x44)),
+            _ => new SolidColorBrush(WpfColor.FromArgb(0x22, 0x80, 0x80, 0x80))
+        };
+    }
+
+    private void OnBrowseLlamaExeClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select llama-server.exe",
+            Filter = "Executable (*.exe)|*.exe|All files (*.*)|*.*",
+            DefaultExt = ".exe"
+        };
+        if (dlg.ShowDialog(this) == true)
+            LlamaExePathBox.Text = dlg.FileName;
+    }
+
+    private void OnBrowseLlamaModelClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select GGUF Model File",
+            Filter = "GGUF Models (*.gguf)|*.gguf|All files (*.*)|*.*",
+            DefaultExt = ".gguf"
+        };
+        if (dlg.ShowDialog(this) == true)
+            LlamaModelPathBox.Text = dlg.FileName;
+    }
+
+    private async void OnLlamaToggleServerClick(object sender, RoutedEventArgs e)
+    {
+        if (_llamaServerService is null)
+            return;
+
+        if (_llamaServerService.State is LlamaServerState.Running or LlamaServerState.Starting)
+        {
+            _llamaServerService.Stop();
+            return;
+        }
+
+        var settings = BuildSettingsFromUi();
+        LocalLlmUrlBox.Text = $"http://127.0.0.1:{settings.LlamaPort}/v1";
+        settings.LocalLlmBaseUrl = LocalLlmUrlBox.Text;
+        _onSave(settings);
+
+        await _llamaServerService.StartAsync(settings);
     }
 
     private void OnAboutClick(object sender, RoutedEventArgs e)
