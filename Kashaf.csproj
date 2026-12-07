@@ -13,6 +13,7 @@
     <Copyright>Copyright (c) 2026 Mohammad AboulEla</Copyright>
     <ApplicationIcon>Assets\appicon.ico</ApplicationIcon>
     <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
