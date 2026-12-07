@@ -1483,6 +1483,7 @@ public partial class SettingsWindow : Window
         var dialog = new Window
         {
             Title = title,
+            Style = (Style)System.Windows.Application.Current.FindResource("ModernWindowStyle"),
             Owner = this,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             SizeToContent = SizeToContent.WidthAndHeight,
