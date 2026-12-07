@@ -25,14 +25,28 @@ public partial class SettingsWindow : Window
         public override string ToString() => DisplayName;
     }
 
-    private sealed record ThemeChoice(WidgetTheme Theme, bool IsSavedCustom = false, bool IsUnsavedCustom = false)
+    private sealed record StylePresetChoice(StylePreset Preset, bool IsSavedCustom = false, bool IsUnsavedCustom = false)
     {
-        public override string ToString() => IsUnsavedCustom ? "Custom" : Theme.Name;
+        public override string ToString() => IsUnsavedCustom ? "Custom" : Preset.Name;
     }
 
-    private sealed record SelectionStyleChoice(SelectionStyle Style, bool IsSavedCustom = false, bool IsUnsavedCustom = false)
+    private sealed record DismissModeChoice(PopupDismissMode Mode, string DisplayName)
     {
-        public override string ToString() => IsUnsavedCustom ? "Custom" : Style.Name;
+        public override string ToString() => DisplayName;
+    }
+
+    private sealed record ProfileListItem(AppProfile Profile)
+    {
+        public override string ToString()
+        {
+            if (Profile.LinkedApps.Count == 0)
+                return Profile.Name;
+
+            var summary = Profile.LinkedApps.Count <= 2
+                ? string.Join(", ", Profile.LinkedApps)
+                : $"{Profile.LinkedApps[0]}, {Profile.LinkedApps[1]} +{Profile.LinkedApps.Count - 2}";
+            return $"{Profile.Name}  [{summary}]";
+        }
     }
 
     private sealed record PositionChoice(PopupPositionOption Option, string DisplayName)
@@ -102,6 +116,14 @@ public partial class SettingsWindow : Window
         new(PopupTextAlignmentOption.Justify, "Justify")
     ];
 
+    private static readonly DismissModeChoice[] DismissModeChoices =
+    [
+        new(PopupDismissMode.AfterTimer, "After timer"),
+        new(PopupDismissMode.MouseMovesAway, "When mouse moves away"),
+        new(PopupDismissMode.TimerOrMouseAway, "Timer or mouse away"),
+        new(PopupDismissMode.ManualOnly, "Manual only (Close / Esc)")
+    ];
+
     private static readonly AppScopeChoice[] AppScopeChoices =
     [
         new(TargetScopeMode.AllApps, "All Applications"),
@@ -141,12 +163,11 @@ public partial class SettingsWindow : Window
     private bool _allowClose;
     private bool _isLoading = true;
     private bool _isRecording;
-    private bool _isCustomTheme;
-    private bool _isCustomSelectionStyle;
-    private List<WidgetTheme> _savedWidgetThemes = [];
-    private List<SelectionStyle> _savedSelectionStyles = [];
-    private string _lastWidgetPresetId = "midnight";
-    private string _lastSelectionPresetId = "ocean-blue";
+    private bool _isCustomStylePreset;
+    private List<StylePreset> _savedStylePresets = [];
+    private string _lastStylePresetId = "midnight";
+    private List<AppProfile> _profiles = [];
+    private string _editingProfileId = ProfileRegistry.DefaultProfileId;
     private readonly HashSet<string> _collapsedSections = new(StringComparer.OrdinalIgnoreCase);
     private Rect? _lastNormalBounds;
     private List<int> _selectedTriggerKeys = [TriggerKeyHelper.VK_SHIFT];
@@ -155,6 +176,8 @@ public partial class SettingsWindow : Window
     private CancellationTokenSource? _fontDownloadCts;
     private DispatcherTimer? _pickAppTimer;
     private int _pickCountdownSeconds;
+    private DispatcherTimer? _pickProfileAppTimer;
+    private int _pickProfileCountdownSeconds;
 
     private readonly Action<AppSettings> _onSave;
     private readonly Action<bool> _onRecordingChanged;
@@ -201,6 +224,7 @@ public partial class SettingsWindow : Window
         FallbackProviderCombo.ItemsSource = FallbackChoices;
         PopupPositionCombo.ItemsSource = PositionChoices;
         TextAlignCombo.ItemsSource = TextAlignChoices;
+        DismissModeCombo.ItemsSource = DismissModeChoices;
         FontWeightCombo.ItemsSource = FontWeightsList;
         AppScopeModeCombo.ItemsSource = AppScopeChoices;
 
@@ -310,28 +334,23 @@ public partial class SettingsWindow : Window
         {
             EnabledCheckBox.IsChecked = settings.IsEnabled;
 
-            _selectedTriggerKeys = settings.TriggerVirtualKeys is { Count: > 0 }
-                ? settings.TriggerVirtualKeys.Select(TriggerKeyHelper.NormalizeVk).Distinct().ToList()
-                : TriggerKeyHelper.FromLegacyOption(settings.TriggerKey);
-            ShortcutDisplayBox.Text = TriggerKeyHelper.Format(_selectedTriggerKeys);
+            _savedStylePresets = settings.SavedStylePresets?.ToList() ?? [];
+            _profiles = (settings.Profiles is { Count: > 0 } ? settings.Profiles : [ProfileRegistry.CreateDefaultProfile(), ProfileRegistry.CreatePetitPlanetProfile()])
+                .Select(p =>
+                {
+                    var copy = p.Clone(p.Id, p.Name);
+                    copy.IsBuiltIn = p.IsBuiltIn;
+                    return copy;
+                })
+                .ToList();
 
-            var ocrItems = (IReadOnlyList<LanguageChoice>)OcrLanguageCombo.ItemsSource;
-            OcrLanguageCombo.SelectedItem = ocrItems.FirstOrDefault(
-                x => string.Equals(x.Code, settings.OcrLanguage, StringComparison.OrdinalIgnoreCase))
-                ?? ocrItems[0];
+            var activeProfile = _profiles.FirstOrDefault(
+                p => string.Equals(p.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase))
+                ?? _profiles[0];
+            _editingProfileId = activeProfile.Id;
 
-            TargetLanguageCombo.SelectedItem = TargetLanguages.FirstOrDefault(
-                x => string.Equals(x.Code, settings.TargetLanguage, StringComparison.OrdinalIgnoreCase))
-                ?? TargetLanguages[0];
-
-            TranslationProviderCombo.SelectedItem = ProviderChoices.FirstOrDefault(x => x.Option == settings.TranslationProvider)
-                ?? ProviderChoices[0];
-            FallbackProviderCombo.SelectedItem = FallbackChoices.FirstOrDefault(x => x.Option == settings.FallbackProvider)
-                ?? FallbackChoices[0];
             LocalLlmUrlBox.Text = settings.LocalLlmBaseUrl;
             LocalLlmModelBox.Text = settings.LocalLlmModel;
-            LocalLlmTempBox.Text = settings.LocalLlmTemperature.ToString("0.##", CultureInfo.InvariantCulture);
-            LocalLlmPromptBox.Text = settings.LocalLlmSystemPrompt;
             LlamaExePathBox.Text = settings.LlamaServerExePath;
             LlamaModelPathBox.Text = settings.LlamaModelPath;
             LlamaPortBox.Text = settings.LlamaPort.ToString(CultureInfo.InvariantCulture);
@@ -339,66 +358,13 @@ public partial class SettingsWindow : Window
             LlamaCtxSizeBox.Text = settings.LlamaCtxSize.ToString(CultureInfo.InvariantCulture);
             LlamaExtraArgsBox.Text = settings.LlamaExtraArgs;
             LlamaAutoStartCheckBox.IsChecked = settings.LlamaAutoStart;
-            UpdateLocalLlmPanelVisibility();
 
-            MinDragSlider.Value = Math.Clamp(settings.MinDragDistance, 8, 60);
-            PopupDurationSlider.Value = Math.Clamp(settings.PopupDurationSeconds, 0, 30);
-
-            AutoHideMouseMoveCheckBox.IsChecked = settings.AutoHideOnMouseMove;
-            AutoHideMouseDistanceSlider.Value = Math.Clamp(settings.AutoHideMouseDistance, 60, 600);
-            AutoHideDistancePanel.IsEnabled = settings.AutoHideOnMouseMove;
-
-            _savedWidgetThemes = settings.SavedWidgetThemes?.ToList() ?? [];
-            _isCustomTheme = settings.CustomTheme is not null;
-            _lastWidgetPresetId = string.IsNullOrWhiteSpace(settings.WidgetStyleId) ? "midnight" : settings.WidgetStyleId;
-            RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: _isCustomTheme);
-
-            var activeTheme = settings.CustomTheme
-                ?? (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme
-                ?? WidgetThemeRegistry.BuiltInThemes[0];
-            MaxWidthSlider.Value = Math.Clamp(settings.PopupMaxWidth, 260, 720);
-            PopulateDesignControlsFromTheme(activeTheme);
-
-            _savedSelectionStyles = settings.SavedSelectionStyles?.ToList() ?? [];
-            _isCustomSelectionStyle = settings.CustomSelectionStyle is not null;
-            _lastSelectionPresetId = string.IsNullOrWhiteSpace(settings.SelectionStyleId) ? "ocean-blue" : settings.SelectionStyleId;
-            RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: _isCustomSelectionStyle);
-
-            var activeSelectionStyle = settings.CustomSelectionStyle
-                ?? (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style
-                ?? SelectionStyleRegistry.BuiltInStyles[0];
-            PopulateSelectionControls(activeSelectionStyle);
-
-            PopupPositionCombo.SelectedItem = PositionChoices.FirstOrDefault(x => x.Option == settings.PopupPosition)
-                ?? PositionChoices[0];
-
-            var fontItems = (IReadOnlyList<FontChoice>)FontFamilyCombo.ItemsSource;
-            FontFamilyCombo.SelectedItem = fontItems.FirstOrDefault(
-                f => string.Equals(f.Name, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
-                ?? fontItems.FirstOrDefault(f => string.Equals(f.Name, "Segoe UI", StringComparison.OrdinalIgnoreCase))
-                ?? fontItems.FirstOrDefault();
-
-            FontWeightCombo.SelectedItem = FontWeightsList.FirstOrDefault(
-                w => string.Equals(w, settings.PopupFontWeight, StringComparison.OrdinalIgnoreCase))
-                ?? "Medium";
-
-            FontSizeSlider.Value = Math.Clamp(settings.PopupFontSize, 12, 28);
-            LineHeightSlider.Value = Math.Clamp(settings.PopupLineHeight, 1.0, 2.2);
-            TextAlignCombo.SelectedItem = TextAlignChoices.FirstOrDefault(x => x.Option == settings.PopupTextAlignment)
-                ?? TextAlignChoices[0];
-            CoverSelectedAreaCheckBox.IsChecked = settings.CoverSelectedArea;
-            UseSmartColorsCheckBox.IsChecked = settings.UseSmartColors;
-            PreserveHighlightColorsCheckBox.IsChecked = settings.PreserveHighlightColors;
-
-            ShowOriginalCheckBox.IsChecked = settings.ShowOriginalText;
-            ShowShadowCheckBox.IsChecked = settings.ShowWidgetShadow;
-            ShadowOptionsPanel.IsEnabled = settings.ShowWidgetShadow;
-            AutoCopyCheckBox.IsChecked = settings.AutoCopyTranslation;
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
             NotifyOnUpdateCheckBox.IsChecked = settings.NotifyOnUpdate;
-            RequireVisibleCursorCheckBox.IsChecked = settings.RequireVisibleCursor;
             ShowInScreenCaptureCheckBox.IsChecked = settings.ShowInScreenCapture;
+            AutoSwitchProfilesCheckBox.IsChecked = settings.AutoSwitchProfiles;
+            UpdateAutoSwitchBadge();
 
             AppScopeModeCombo.SelectedItem = AppScopeChoices.FirstOrDefault(x => x.Mode == settings.AppScopeMode)
                 ?? AppScopeChoices[0];
@@ -407,8 +373,8 @@ public partial class SettingsWindow : Window
                 ScopedAppsListBox.Items.Add(app);
             UpdateScopedAppsPanelState();
 
-            FontStatusText.Visibility = Visibility.Collapsed;
-            UpdateSliderLabels();
+            RebuildProfileSelectors(_editingProfileId);
+            LoadProfileIntoUi(activeProfile);
 
             _collapsedSections.Clear();
             if (settings.CollapsedSections is not null)
@@ -435,6 +401,138 @@ public partial class SettingsWindow : Window
         SetAvailableUpdate(_getAvailableUpdate?.Invoke());
     }
 
+    private void LoadProfileIntoUi(AppProfile profile)
+    {
+        _selectedTriggerKeys = profile.TriggerVirtualKeys is { Count: > 0 }
+            ? [.. profile.TriggerVirtualKeys]
+            : [TriggerKeyHelper.VK_SHIFT];
+        ShortcutDisplayBox.Text = TriggerKeyHelper.Format(_selectedTriggerKeys);
+
+        var ocrItems = (IReadOnlyList<LanguageChoice>)OcrLanguageCombo.ItemsSource;
+        OcrLanguageCombo.SelectedItem = ocrItems.FirstOrDefault(
+            x => string.Equals(x.Code, profile.OcrLanguage, StringComparison.OrdinalIgnoreCase))
+            ?? ocrItems[0];
+
+        TargetLanguageCombo.SelectedItem = TargetLanguages.FirstOrDefault(
+            x => string.Equals(x.Code, profile.TargetLanguage, StringComparison.OrdinalIgnoreCase))
+            ?? TargetLanguages[0];
+
+        TranslationProviderCombo.SelectedItem = ProviderChoices.FirstOrDefault(x => x.Option == profile.TranslationProvider)
+            ?? ProviderChoices[0];
+        FallbackProviderCombo.SelectedItem = FallbackChoices.FirstOrDefault(x => x.Option == profile.FallbackProvider)
+            ?? FallbackChoices[0];
+        LocalLlmTempBox.Text = profile.LocalLlmTemperature.ToString("0.##", CultureInfo.InvariantCulture);
+        LocalLlmPromptBox.Text = profile.LocalLlmSystemPrompt;
+        UpdateLocalLlmPanelVisibility();
+
+        MinDragSlider.Value = Math.Clamp(profile.MinDragDistance, 8, 60);
+        RequireVisibleCursorCheckBox.IsChecked = profile.RequireVisibleCursor;
+        AutoCopyCheckBox.IsChecked = profile.AutoCopyTranslation;
+
+        DismissModeCombo.SelectedItem = DismissModeChoices.FirstOrDefault(x => x.Mode == profile.DismissMode)
+            ?? DismissModeChoices[0];
+        PopupDurationSlider.Value = Math.Clamp(profile.PopupDurationSeconds <= 0 ? 6 : profile.PopupDurationSeconds, 1, 30);
+        AutoHideMouseDistanceSlider.Value = Math.Clamp(profile.AutoHideMouseDistance, 60, 600);
+        UpdateDismissModePanels();
+
+        _isCustomStylePreset = profile.CustomTheme is not null || profile.CustomSelectionStyle is not null;
+        _lastStylePresetId = string.IsNullOrWhiteSpace(profile.StylePresetId) ? "midnight" : profile.StylePresetId;
+        RebuildStylePresetCombo(_lastStylePresetId, includeUnsavedCustom: _isCustomStylePreset);
+
+        var basePreset = StylePresetRegistry.GetById(_lastStylePresetId, _savedStylePresets);
+        var activeTheme = profile.CustomTheme ?? basePreset.Widget;
+        var activeSelection = profile.CustomSelectionStyle ?? basePreset.Selection;
+
+        MaxWidthSlider.Value = Math.Clamp(profile.PopupMaxWidth, 260, 720);
+        PopulateDesignControlsFromTheme(activeTheme);
+        PopulateSelectionControls(activeSelection);
+
+        PopupPositionCombo.SelectedItem = PositionChoices.FirstOrDefault(x => x.Option == profile.PopupPosition)
+            ?? PositionChoices[0];
+
+        var fontItems = (IReadOnlyList<FontChoice>)FontFamilyCombo.ItemsSource;
+        FontFamilyCombo.SelectedItem = fontItems.FirstOrDefault(
+            f => string.Equals(f.Name, profile.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
+            ?? fontItems.FirstOrDefault(f => string.Equals(f.Name, "Segoe UI", StringComparison.OrdinalIgnoreCase))
+            ?? fontItems.FirstOrDefault();
+
+        FontWeightCombo.SelectedItem = FontWeightsList.FirstOrDefault(
+            w => string.Equals(w, profile.PopupFontWeight, StringComparison.OrdinalIgnoreCase))
+            ?? "Medium";
+
+        FontSizeSlider.Value = Math.Clamp(profile.PopupFontSize, 12, 28);
+        LineHeightSlider.Value = Math.Clamp(profile.PopupLineHeight, 1.0, 2.2);
+        TextAlignCombo.SelectedItem = TextAlignChoices.FirstOrDefault(x => x.Option == profile.PopupTextAlignment)
+            ?? TextAlignChoices[0];
+        CoverSelectedAreaCheckBox.IsChecked = profile.CoverSelectedArea;
+        UseSmartColorsCheckBox.IsChecked = profile.UseSmartColors;
+        PreserveHighlightColorsCheckBox.IsChecked = profile.PreserveHighlightColors;
+        UpdateSmartColorsFieldState();
+        ShowOriginalCheckBox.IsChecked = profile.ShowOriginalText;
+        ShowShadowCheckBox.IsChecked = profile.ShowWidgetShadow;
+        ShadowOptionsPanel.IsEnabled = profile.ShowWidgetShadow;
+
+        ProfileDescriptionBox.Text = profile.Description;
+        ProfileLinkedAppsListBox.Items.Clear();
+        foreach (var app in profile.LinkedApps)
+            ProfileLinkedAppsListBox.Items.Add(app);
+
+        FontStatusText.Visibility = Visibility.Collapsed;
+        UpdateSliderLabels();
+        UpdateProfileButtonsState(profile);
+
+        if (GoogleFontService.IsGoogleFont(profile.PopupFontFamily) &&
+            !GoogleFontService.IsSystemFontInstalled(profile.PopupFontFamily) &&
+            !GoogleFontService.HasCachedFont(profile.PopupFontFamily))
+        {
+            _ = EnsurePreviewFontDownloadedAsync(profile.PopupFontFamily);
+        }
+    }
+
+    private void SaveUiToProfile(AppProfile profile)
+    {
+        profile.TriggerVirtualKeys = _selectedTriggerKeys.Count > 0 ? [.. _selectedTriggerKeys] : [TriggerKeyHelper.VK_SHIFT];
+        profile.MinDragDistance = (int)MinDragSlider.Value;
+        profile.RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false;
+        profile.AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true;
+
+        profile.OcrLanguage = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US";
+        profile.TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
+        profile.TranslationProvider = (TranslationProviderCombo.SelectedItem as ProviderChoice)?.Option ?? TranslationProviderOption.Bing;
+        profile.FallbackProvider = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option ?? FallbackProviderOption.Microsoft;
+        profile.LocalLlmTemperature = double.TryParse(LocalLlmTempBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedTemp)
+            ? Math.Clamp(parsedTemp, 0.0, 2.0)
+            : 0.1;
+        profile.LocalLlmSystemPrompt = string.IsNullOrWhiteSpace(LocalLlmPromptBox.Text)
+            ? "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation."
+            : LocalLlmPromptBox.Text.Trim();
+
+        profile.StylePresetId = (WidgetStyleCombo.SelectedItem as StylePresetChoice) is { IsUnsavedCustom: false } sp
+            ? sp.Preset.Id
+            : _lastStylePresetId;
+        profile.CustomTheme = _isCustomStylePreset ? BuildThemeFromDesignUi() : null;
+        profile.CustomSelectionStyle = _isCustomStylePreset ? BuildSelectionStyleFromUi() : null;
+        profile.PopupMaxWidth = (int)MaxWidthSlider.Value;
+        profile.PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection;
+        profile.CoverSelectedArea = CoverSelectedAreaCheckBox.IsChecked == true;
+        profile.UseSmartColors = UseSmartColorsCheckBox.IsChecked == true;
+        profile.PreserveHighlightColors = PreserveHighlightColorsCheckBox.IsChecked == true;
+        profile.PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI";
+        profile.PopupFontSize = (int)FontSizeSlider.Value;
+        profile.PopupLineHeight = Math.Round(LineHeightSlider.Value, 2);
+        profile.PopupTextAlignment = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto;
+        profile.PopupFontWeight = FontWeightCombo.SelectedItem as string ?? "Medium";
+        profile.ShowOriginalText = ShowOriginalCheckBox.IsChecked != false;
+        profile.ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false;
+
+        profile.DismissMode = (DismissModeCombo.SelectedItem as DismissModeChoice)?.Mode ?? PopupDismissMode.AfterTimer;
+        profile.PopupDurationSeconds = (int)PopupDurationSlider.Value;
+        profile.AutoHideMouseDistance = (int)AutoHideMouseDistanceSlider.Value;
+
+        profile.Description = ProfileDescriptionBox.Text?.Trim() ?? string.Empty;
+        profile.LinkedApps = ProfileLinkedAppsListBox.Items.Cast<string>().ToList();
+    }
+
     public void SetAvailableUpdate(UpdateInfo? info)
     {
         if (UpdateAvailableButton is null)
@@ -457,6 +555,7 @@ public partial class SettingsWindow : Window
             _llamaServerService.StateChanged -= OnLlamaServerStateChanged;
         _fontDownloadCts?.Cancel();
         StopPickAppTimer();
+        StopPickProfileAppTimer();
         CancelRecording();
         _allowClose = true;
         Close();
@@ -505,7 +604,7 @@ public partial class SettingsWindow : Window
 
     private WidgetTheme BuildThemeFromDesignUi()
     {
-        var baseTheme = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
+        var baseTheme = (WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset.Widget ?? StylePresetRegistry.BuiltInPresets[0].Widget;
 
         var bgRgb = ParseWpfColor(BgColorBox.Text, WpfColor.FromRgb(0x20, 0x22, 0x25));
         var bgAlpha = (byte)Math.Clamp(Math.Round(BgOpacitySlider.Value / 100.0 * 255.0), 51, 255);
@@ -625,10 +724,23 @@ public partial class SettingsWindow : Window
 
     private void OnPopupDurationChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
 
-    private void OnAutoHideMouseMoveChanged(object sender, RoutedEventArgs e)
+    private void OnDismissModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (AutoHideDistancePanel is not null)
-            AutoHideDistancePanel.IsEnabled = AutoHideMouseMoveCheckBox.IsChecked == true;
+        UpdateDismissModePanels();
+    }
+
+    private void UpdateDismissModePanels()
+    {
+        if (DismissModeCombo is null || PopupDurationPanel is null || AutoHideDistancePanel is null)
+            return;
+
+        var mode = (DismissModeCombo.SelectedItem as DismissModeChoice)?.Mode ?? PopupDismissMode.AfterTimer;
+        PopupDurationPanel.Visibility = mode is PopupDismissMode.AfterTimer or PopupDismissMode.TimerOrMouseAway
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        AutoHideDistancePanel.Visibility = mode is PopupDismissMode.MouseMovesAway or PopupDismissMode.TimerOrMouseAway
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void OnAutoHideDistanceChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
@@ -653,7 +765,7 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        if (WidgetStyleCombo.SelectedItem is ThemeChoice choice)
+        if (WidgetStyleCombo.SelectedItem is StylePresetChoice choice)
         {
             if (choice.IsUnsavedCustom)
             {
@@ -664,10 +776,11 @@ public partial class SettingsWindow : Window
             _isLoading = true;
             try
             {
-                _isCustomTheme = false;
-                _lastWidgetPresetId = choice.Theme.Id;
-                RebuildWidgetPresetCombo(choice.Theme.Id, includeUnsavedCustom: false);
-                PopulateDesignControlsFromTheme(choice.Theme);
+                _isCustomStylePreset = false;
+                _lastStylePresetId = choice.Preset.Id;
+                RebuildStylePresetCombo(choice.Preset.Id, includeUnsavedCustom: false);
+                PopulateDesignControlsFromTheme(choice.Preset.Widget);
+                PopulateSelectionControls(choice.Preset.Selection);
                 UpdateSliderLabels();
             }
             finally
@@ -675,60 +788,66 @@ public partial class SettingsWindow : Window
                 _isLoading = false;
             }
             UpdatePreview();
+            UpdateSelectionPreview();
         }
     }
 
     private void OnSaveWidgetPresetClick(object sender, RoutedEventArgs e)
     {
-        var currentSaved = _savedWidgetThemes.FirstOrDefault(
-            t => string.Equals(t.Id, _lastWidgetPresetId, StringComparison.OrdinalIgnoreCase));
-        var defaultName = currentSaved?.Name ?? $"Custom {_savedWidgetThemes.Count + 1}";
-        var name = PromptPresetName("Save Widget Preset", defaultName);
+        var currentSaved = _savedStylePresets.FirstOrDefault(
+            p => string.Equals(p.Id, _lastStylePresetId, StringComparison.OrdinalIgnoreCase));
+        var defaultName = currentSaved?.Name ?? $"Custom {_savedStylePresets.Count + 1}";
+        var name = PromptPresetName("Save Style Preset", defaultName);
         if (string.IsNullOrWhiteSpace(name))
             return;
 
-        var existingIdx = _savedWidgetThemes.FindIndex(
-            t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
-        var custom = BuildThemeFromDesignUi() with
+        var existingIdx = _savedStylePresets.FindIndex(
+            p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        var presetId = existingIdx >= 0 ? _savedStylePresets[existingIdx].Id : $"user-{Guid.NewGuid():N}"[..16];
+        var customPreset = new StylePreset
         {
-            Id = existingIdx >= 0 ? _savedWidgetThemes[existingIdx].Id : $"user-{Guid.NewGuid():N}"[..16],
-            Name = name
+            Id = presetId,
+            Name = name,
+            Widget = BuildThemeFromDesignUi() with { Id = presetId, Name = name },
+            Selection = BuildSelectionStyleFromUi() with { Id = presetId, Name = name }
         };
 
         if (existingIdx >= 0)
-            _savedWidgetThemes[existingIdx] = custom;
+            _savedStylePresets[existingIdx] = customPreset;
         else
-            _savedWidgetThemes.Add(custom);
+            _savedStylePresets.Add(customPreset);
 
-        _isCustomTheme = false;
-        _lastWidgetPresetId = custom.Id;
+        _isCustomStylePreset = false;
+        _lastStylePresetId = customPreset.Id;
 
         _isLoading = true;
         try
         {
-            RebuildWidgetPresetCombo(custom.Id, includeUnsavedCustom: false);
+            RebuildStylePresetCombo(customPreset.Id, includeUnsavedCustom: false);
         }
         finally
         {
             _isLoading = false;
         }
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnResetOrDeleteWidgetPresetClick(object sender, RoutedEventArgs e)
     {
-        if (WidgetStyleCombo.SelectedItem is ThemeChoice choice && choice.IsSavedCustom)
+        if (WidgetStyleCombo.SelectedItem is StylePresetChoice choice && choice.IsSavedCustom)
         {
-            _savedWidgetThemes.RemoveAll(t => string.Equals(t.Id, choice.Theme.Id, StringComparison.OrdinalIgnoreCase));
-            _isCustomTheme = false;
-            _lastWidgetPresetId = WidgetThemeRegistry.BuiltInThemes[0].Id;
+            _savedStylePresets.RemoveAll(p => string.Equals(p.Id, choice.Preset.Id, StringComparison.OrdinalIgnoreCase));
+            _isCustomStylePreset = false;
+            _lastStylePresetId = StylePresetRegistry.BuiltInPresets[0].Id;
 
             _isLoading = true;
             try
             {
-                RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: false);
-                var fallback = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
-                PopulateDesignControlsFromTheme(fallback);
+                RebuildStylePresetCombo(_lastStylePresetId, includeUnsavedCustom: false);
+                var fallback = (WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset ?? StylePresetRegistry.BuiltInPresets[0];
+                PopulateDesignControlsFromTheme(fallback.Widget);
+                PopulateSelectionControls(fallback.Selection);
                 UpdateSliderLabels();
             }
             finally
@@ -736,16 +855,18 @@ public partial class SettingsWindow : Window
                 _isLoading = false;
             }
             UpdatePreview();
+            UpdateSelectionPreview();
             return;
         }
 
         _isLoading = true;
         try
         {
-            _isCustomTheme = false;
-            RebuildWidgetPresetCombo(_lastWidgetPresetId, includeUnsavedCustom: false);
-            var target = (WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0];
-            PopulateDesignControlsFromTheme(target);
+            _isCustomStylePreset = false;
+            RebuildStylePresetCombo(_lastStylePresetId, includeUnsavedCustom: false);
+            var target = (WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset ?? StylePresetRegistry.BuiltInPresets[0];
+            PopulateDesignControlsFromTheme(target.Widget);
+            PopulateSelectionControls(target.Selection);
             MaxWidthSlider.Value = 420;
             UpdateSliderLabels();
         }
@@ -754,6 +875,7 @@ public partial class SettingsWindow : Window
             _isLoading = false;
         }
         UpdatePreview();
+        UpdateSelectionPreview();
     }
 
     private void OnDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -796,6 +918,24 @@ public partial class SettingsWindow : Window
         UpdatePreview();
     }
 
+    private void OnSmartColorsChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateSmartColorsFieldState();
+    }
+
+    private void UpdateSmartColorsFieldState()
+    {
+        if (BgColorFieldPanel is null || TranslationColorFieldPanel is null || SmartColorsOverrideHint is null)
+            return;
+
+        var smart = UseSmartColorsCheckBox.IsChecked == true;
+        BgColorFieldPanel.IsEnabled = !smart;
+        BgColorFieldPanel.Opacity = smart ? 0.45 : 1.0;
+        TranslationColorFieldPanel.IsEnabled = !smart;
+        TranslationColorFieldPanel.Opacity = smart ? 0.45 : 1.0;
+        SmartColorsOverrideHint.Visibility = smart ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnPickColorClick(object sender, RoutedEventArgs e)
     {
         if (sender is not WpfButton btn || btn.Tag is not string tag)
@@ -818,24 +958,20 @@ public partial class SettingsWindow : Window
             return;
 
         var current = ParseWpfColor(targetBox.Text, WpfColor.FromRgb(0x20, 0x22, 0x25));
-        using var dlg = new Forms.ColorDialog
-        {
-            FullOpen = true,
-            Color = System.Drawing.Color.FromArgb(current.A, current.R, current.G, current.B)
-        };
-
-        if (dlg.ShowDialog() != Forms.DialogResult.OK)
+        var picker = new ColorPickerWindow(current) { Owner = this };
+        if (picker.ShowDialog() != true)
             return;
 
+        var picked = picker.SelectedColor;
         if (tag is "Bg" or "SelFill" or "SelBorder")
         {
-            targetBox.Text = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+            targetBox.Text = $"#{picked.R:X2}{picked.G:X2}{picked.B:X2}";
         }
         else
         {
             // Preserve existing alpha if the user had an #AARRGGBB value.
             var alpha = current.A == 0 ? (byte)255 : current.A;
-            targetBox.Text = $"#{alpha:X2}{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+            targetBox.Text = $"#{alpha:X2}{picked.R:X2}{picked.G:X2}{picked.B:X2}";
         }
     }
 
@@ -876,26 +1012,31 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (GoogleFontService.HasCachedFont(choice.Name))
+        if (GoogleFontService.IsSystemFontInstalled(choice.Name) || GoogleFontService.HasCachedFont(choice.Name))
         {
             FontStatusText.Visibility = Visibility.Collapsed;
             return;
         }
 
+        await EnsurePreviewFontDownloadedAsync(choice.Name);
+    }
+
+    private async Task EnsurePreviewFontDownloadedAsync(string fontName)
+    {
         _fontDownloadCts?.Cancel();
         _fontDownloadCts?.Dispose();
         _fontDownloadCts = new CancellationTokenSource();
         var ct = _fontDownloadCts.Token;
 
-        FontStatusText.Text = $"Downloading {choice.Name} from Google Fonts...";
+        FontStatusText.Text = $"Downloading {fontName} from Google Fonts...";
         FontStatusText.Visibility = Visibility.Visible;
 
         try
         {
-            var ok = await GoogleFontService.EnsureDownloadedAsync(choice.Name, ct);
+            var ok = await GoogleFontService.EnsureDownloadedAsync(fontName, ct);
             if (!ct.IsCancellationRequested)
             {
-                FontStatusText.Text = ok ? $"{choice.Name} ready." : $"Failed to download {choice.Name}.";
+                FontStatusText.Text = ok ? $"{fontName} ready." : $"Failed to download {fontName}.";
                 UpdatePreview();
             }
         }
@@ -905,7 +1046,7 @@ public partial class SettingsWindow : Window
         catch
         {
             if (!ct.IsCancellationRequested)
-                FontStatusText.Text = $"Failed to download {choice.Name}.";
+                FontStatusText.Text = $"Failed to download {fontName}.";
         }
     }
 
@@ -974,47 +1115,48 @@ public partial class SettingsWindow : Window
         if (!IsInitialized || PreviewCard is null)
             return;
 
-        var theme = _isCustomTheme
+        var theme = _isCustomStylePreset
             ? BuildThemeFromDesignUi()
-            : ((WidgetStyleCombo.SelectedItem as ThemeChoice)?.Theme ?? WidgetThemeRegistry.BuiltInThemes[0]);
+            : ((WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset.Widget ?? StylePresetRegistry.BuiltInPresets[0].Widget);
 
-        var fontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI";
-        var fontWeight = FontWeightCombo.SelectedItem as string ?? "Medium";
-        var fontSize = (int)FontSizeSlider.Value;
-        var lineHeight = LineHeightSlider.Value;
-        var showOriginal = ShowOriginalCheckBox.IsChecked != false;
-        var showShadow = ShowShadowCheckBox.IsChecked != false;
+        var options = new WidgetAppearanceOptions
+        {
+            Theme = theme,
+            FontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
+            FontSize = (int)FontSizeSlider.Value,
+            FontWeight = FontWeightCombo.SelectedItem as string ?? "Medium",
+            LineHeightMultiplier = LineHeightSlider.Value,
+            TextAlignment = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto,
+            ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
+            ShowShadow = ShowShadowCheckBox.IsChecked != false,
+            MaxWidth = (int)MaxWidthSlider.Value
+        };
+
         var targetLang = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
         var isRtl = RtlLanguages.Contains(targetLang);
 
-        var textAlign = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto;
-        PreviewCard.MaxWidth = MaxWidthSlider.Value;
-        PreviewCard.ApplyStyle(theme, fontFamily, fontSize, fontWeight, showOriginal, showShadow, lineHeight, textAlign);
+        PreviewCard.MaxWidth = options.MaxWidth;
+        PreviewCard.ApplyAppearance(options);
         if (isRtl)
-            PreviewCard.SetContent("Adventure", "مغامرة", isRtl: true, canRefresh: true);
+            PreviewCard.SetContent("Adventure", "مغامرة", isRtl: true, canRefresh: true, detectedCentered: true);
         else
-            PreviewCard.SetContent("Hello world", "Sample translation preview", isRtl: false, canRefresh: true);
+            PreviewCard.SetContent("Hello world", "Sample translation preview", isRtl: false, canRefresh: true, detectedCentered: true);
     }
 
     private AppSettings BuildSettingsFromUi()
     {
         CancelRecording();
+        var currentProfile = _profiles.FirstOrDefault(
+            p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase))
+            ?? _profiles.FirstOrDefault();
+        if (currentProfile is not null)
+            SaveUiToProfile(currentProfile);
+
         var settings = new AppSettings
         {
             IsEnabled = EnabledCheckBox.IsChecked == true,
-            TriggerVirtualKeys = _selectedTriggerKeys.Count > 0 ? [.. _selectedTriggerKeys] : [TriggerKeyHelper.VK_SHIFT],
-            OcrLanguage = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US",
-            TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar",
-            TranslationProvider = (TranslationProviderCombo.SelectedItem as ProviderChoice)?.Option ?? TranslationProviderOption.Bing,
-            FallbackProvider = (FallbackProviderCombo.SelectedItem as FallbackChoice)?.Option ?? FallbackProviderOption.Microsoft,
             LocalLlmBaseUrl = string.IsNullOrWhiteSpace(LocalLlmUrlBox.Text) ? "http://127.0.0.1:8080/v1" : LocalLlmUrlBox.Text.Trim(),
             LocalLlmModel = string.IsNullOrWhiteSpace(LocalLlmModelBox.Text) ? "local-model" : LocalLlmModelBox.Text.Trim(),
-            LocalLlmTemperature = double.TryParse(LocalLlmTempBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedTemp)
-                ? Math.Clamp(parsedTemp, 0.0, 2.0)
-                : 0.1,
-            LocalLlmSystemPrompt = string.IsNullOrWhiteSpace(LocalLlmPromptBox.Text)
-                ? "You are a professional translator. Translate the user's text into natural, concise {target}. Output only the translation with no explanation."
-                : LocalLlmPromptBox.Text.Trim(),
             LlamaServerExePath = LlamaExePathBox.Text?.Trim() ?? string.Empty,
             LlamaModelPath = LlamaModelPathBox.Text?.Trim() ?? string.Empty,
             LlamaPort = int.TryParse(LlamaPortBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedPort)
@@ -1028,42 +1170,24 @@ public partial class SettingsWindow : Window
                 : 4096,
             LlamaExtraArgs = LlamaExtraArgsBox.Text?.Trim() ?? string.Empty,
             LlamaAutoStart = LlamaAutoStartCheckBox.IsChecked == true,
-            MinDragDistance = (int)MinDragSlider.Value,
-            PopupDurationSeconds = (int)PopupDurationSlider.Value,
-            AutoHideOnMouseMove = AutoHideMouseMoveCheckBox.IsChecked == true,
-            AutoHideMouseDistance = (int)AutoHideMouseDistanceSlider.Value,
-            AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true,
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
             NotifyOnUpdate = NotifyOnUpdateCheckBox.IsChecked == true,
-            WidgetStyleId = (WidgetStyleCombo.SelectedItem as ThemeChoice) is { IsUnsavedCustom: false } wt
-                ? wt.Theme.Id
-                : _lastWidgetPresetId,
-            CustomTheme = _isCustomTheme ? BuildThemeFromDesignUi() : null,
-            SavedWidgetThemes = [.. _savedWidgetThemes],
-            SelectionStyleId = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice) is { IsUnsavedCustom: false } ss
-                ? ss.Style.Id
-                : _lastSelectionPresetId,
-            CustomSelectionStyle = _isCustomSelectionStyle ? BuildSelectionStyleFromUi() : null,
-            SavedSelectionStyles = [.. _savedSelectionStyles],
-            PopupMaxWidth = (int)MaxWidthSlider.Value,
-            PopupPosition = (PopupPositionCombo.SelectedItem as PositionChoice)?.Option ?? PopupPositionOption.CenterOverSelection,
-            CoverSelectedArea = CoverSelectedAreaCheckBox.IsChecked == true,
-            UseSmartColors = UseSmartColorsCheckBox.IsChecked == true,
-            PreserveHighlightColors = PreserveHighlightColorsCheckBox.IsChecked == true,
-            PopupFontFamily = (FontFamilyCombo.SelectedItem as FontChoice)?.Name ?? "Segoe UI",
-            PopupFontSize = (int)FontSizeSlider.Value,
-            PopupLineHeight = Math.Round(LineHeightSlider.Value, 2),
-            PopupTextAlignment = (TextAlignCombo.SelectedItem as TextAlignChoice)?.Option ?? PopupTextAlignmentOption.Auto,
-            PopupFontWeight = FontWeightCombo.SelectedItem as string ?? "Medium",
-            ShowOriginalText = ShowOriginalCheckBox.IsChecked != false,
-            ShowWidgetShadow = ShowShadowCheckBox.IsChecked != false,
-            RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false,
             ShowInScreenCapture = ShowInScreenCaptureCheckBox.IsChecked == true,
             AppScopeMode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps,
             ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList(),
+            SavedStylePresets = [.. _savedStylePresets],
+            ActiveProfileId = currentProfile?.Id ?? ProfileRegistry.DefaultProfileId,
+            AutoSwitchProfiles = AutoSwitchProfilesCheckBox.IsChecked != false,
+            Profiles = _profiles.Select(p =>
+            {
+                var copy = p.Clone(p.Id, p.Name);
+                copy.IsBuiltIn = p.IsBuiltIn;
+                return copy;
+            }).ToList(),
             CollapsedSections = _collapsedSections.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
         };
+        currentProfile?.ApplyToSettings(settings);
         CaptureBoundsInto(settings);
         return settings;
     }
@@ -1198,7 +1322,7 @@ public partial class SettingsWindow : Window
 
     private SelectionStyle BuildSelectionStyleFromUi()
     {
-        var baseStyle = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
+        var baseStyle = (WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset.Selection ?? StylePresetRegistry.BuiltInPresets[0].Selection;
         var fillRgb = SelectionStyle.ParseHexRgb(SelectionFillColorBox.Text, WpfColor.FromRgb(0x00, 0x78, 0xD4));
         var borderRgb = SelectionStyle.ParseHexRgb(SelectionBorderColorBox.Text, WpfColor.FromRgb(0x00, 0x78, 0xD4));
 
@@ -1221,9 +1345,9 @@ public partial class SettingsWindow : Window
         if (!IsInitialized || SelectionPreviewRect is null)
             return;
 
-        var style = _isCustomSelectionStyle
+        var style = _isCustomStylePreset
             ? BuildSelectionStyleFromUi()
-            : ((SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0]);
+            : ((WidgetStyleCombo.SelectedItem as StylePresetChoice)?.Preset.Selection ?? StylePresetRegistry.BuiltInPresets[0].Selection);
 
         SelectionPreviewRect.Fill = style.CreateFillBrush();
         SelectionPreviewRect.Stroke = style.CreateBorderBrush();
@@ -1234,120 +1358,13 @@ public partial class SettingsWindow : Window
         SelectionPreviewRect.StrokeDashArray = style.DashedBorder ? new DoubleCollection { 4, 3 } : null;
     }
 
-    private void OnSelectionPresetChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isLoading)
-            return;
-
-        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice choice)
-        {
-            if (choice.IsUnsavedCustom)
-            {
-                UpdateSelectionPresetButtonState();
-                return;
-            }
-
-            _isLoading = true;
-            try
-            {
-                _isCustomSelectionStyle = false;
-                _lastSelectionPresetId = choice.Style.Id;
-                RebuildSelectionPresetCombo(choice.Style.Id, includeUnsavedCustom: false);
-                PopulateSelectionControls(choice.Style);
-                UpdateSliderLabels();
-            }
-            finally
-            {
-                _isLoading = false;
-            }
-            UpdateSelectionPreview();
-        }
-    }
-
-    private void OnSaveSelectionPresetClick(object sender, RoutedEventArgs e)
-    {
-        var currentSaved = _savedSelectionStyles.FirstOrDefault(
-            s => string.Equals(s.Id, _lastSelectionPresetId, StringComparison.OrdinalIgnoreCase));
-        var defaultName = currentSaved?.Name ?? $"Custom {_savedSelectionStyles.Count + 1}";
-        var name = PromptPresetName("Save Selection Preset", defaultName);
-        if (string.IsNullOrWhiteSpace(name))
-            return;
-
-        var existingIdx = _savedSelectionStyles.FindIndex(
-            s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-        var custom = BuildSelectionStyleFromUi() with
-        {
-            Id = existingIdx >= 0 ? _savedSelectionStyles[existingIdx].Id : $"user-{Guid.NewGuid():N}"[..16],
-            Name = name
-        };
-
-        if (existingIdx >= 0)
-            _savedSelectionStyles[existingIdx] = custom;
-        else
-            _savedSelectionStyles.Add(custom);
-
-        _isCustomSelectionStyle = false;
-        _lastSelectionPresetId = custom.Id;
-
-        _isLoading = true;
-        try
-        {
-            RebuildSelectionPresetCombo(custom.Id, includeUnsavedCustom: false);
-        }
-        finally
-        {
-            _isLoading = false;
-        }
-        UpdateSelectionPreview();
-    }
-
-    private void OnResetOrDeleteSelectionPresetClick(object sender, RoutedEventArgs e)
-    {
-        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice choice && choice.IsSavedCustom)
-        {
-            _savedSelectionStyles.RemoveAll(s => string.Equals(s.Id, choice.Style.Id, StringComparison.OrdinalIgnoreCase));
-            _isCustomSelectionStyle = false;
-            _lastSelectionPresetId = SelectionStyleRegistry.BuiltInStyles[0].Id;
-
-            _isLoading = true;
-            try
-            {
-                RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: false);
-                var fallback = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
-                PopulateSelectionControls(fallback);
-                UpdateSliderLabels();
-            }
-            finally
-            {
-                _isLoading = false;
-            }
-            UpdateSelectionPreview();
-            return;
-        }
-
-        _isLoading = true;
-        try
-        {
-            _isCustomSelectionStyle = false;
-            RebuildSelectionPresetCombo(_lastSelectionPresetId, includeUnsavedCustom: false);
-            var target = (SelectionStyleCombo.SelectedItem as SelectionStyleChoice)?.Style ?? SelectionStyleRegistry.BuiltInStyles[0];
-            PopulateSelectionControls(target);
-            UpdateSliderLabels();
-        }
-        finally
-        {
-            _isLoading = false;
-        }
-        UpdateSelectionPreview();
-    }
-
     private void OnSelectionDesignChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         UpdateSliderLabels();
         if (_isLoading)
             return;
 
-        EnsureUnsavedCustomSelectionSelected();
+        EnsureUnsavedCustomWidgetSelected();
         UpdateSelectionPreview();
     }
 
@@ -1356,7 +1373,7 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        EnsureUnsavedCustomSelectionSelected();
+        EnsureUnsavedCustomWidgetSelected();
         UpdateSelectionPreview();
     }
 
@@ -1370,27 +1387,27 @@ public partial class SettingsWindow : Window
         if (_isLoading)
             return;
 
-        EnsureUnsavedCustomSelectionSelected();
+        EnsureUnsavedCustomWidgetSelected();
         UpdateSelectionPreview();
     }
 
-    private void RebuildWidgetPresetCombo(string? selectId, bool includeUnsavedCustom)
+    private void RebuildStylePresetCombo(string? selectId, bool includeUnsavedCustom)
     {
-        var choices = WidgetThemeRegistry.GetAllThemes()
-            .Select(t => new ThemeChoice(t))
-            .Concat(_savedWidgetThemes.Select(t => new ThemeChoice(t, IsSavedCustom: true)))
+        var choices = StylePresetRegistry.BuiltInPresets
+            .Select(p => new StylePresetChoice(p))
+            .Concat(_savedStylePresets.Select(p => new StylePresetChoice(p, IsSavedCustom: true)))
             .ToList();
 
-        ThemeChoice? target = null;
+        StylePresetChoice? target;
         if (includeUnsavedCustom)
         {
-            var customChoice = new ThemeChoice(new WidgetTheme { Id = "custom", Name = "Custom" }, IsUnsavedCustom: true);
+            var customChoice = new StylePresetChoice(new StylePreset { Id = "custom", Name = "Custom" }, IsUnsavedCustom: true);
             choices.Add(customChoice);
             target = customChoice;
         }
         else
         {
-            target = choices.FirstOrDefault(x => string.Equals(x.Theme.Id, selectId, StringComparison.OrdinalIgnoreCase))
+            target = choices.FirstOrDefault(x => string.Equals(x.Preset.Id, selectId, StringComparison.OrdinalIgnoreCase))
                 ?? choices[0];
         }
 
@@ -1399,58 +1416,16 @@ public partial class SettingsWindow : Window
         UpdateWidgetPresetButtonState();
     }
 
-    private void RebuildSelectionPresetCombo(string? selectId, bool includeUnsavedCustom)
-    {
-        var choices = SelectionStyleRegistry.BuiltInStyles
-            .Select(s => new SelectionStyleChoice(s))
-            .Concat(_savedSelectionStyles.Select(s => new SelectionStyleChoice(s, IsSavedCustom: true)))
-            .ToList();
-
-        SelectionStyleChoice? target = null;
-        if (includeUnsavedCustom)
-        {
-            var customChoice = new SelectionStyleChoice(new SelectionStyle { Id = "custom", Name = "Custom" }, IsUnsavedCustom: true);
-            choices.Add(customChoice);
-            target = customChoice;
-        }
-        else
-        {
-            target = choices.FirstOrDefault(x => string.Equals(x.Style.Id, selectId, StringComparison.OrdinalIgnoreCase))
-                ?? choices[0];
-        }
-
-        SelectionStyleCombo.ItemsSource = choices;
-        SelectionStyleCombo.SelectedItem = target;
-        UpdateSelectionPresetButtonState();
-    }
-
     private void EnsureUnsavedCustomWidgetSelected()
     {
-        _isCustomTheme = true;
-        if (WidgetStyleCombo.SelectedItem is ThemeChoice { IsUnsavedCustom: true })
+        _isCustomStylePreset = true;
+        if (WidgetStyleCombo.SelectedItem is StylePresetChoice { IsUnsavedCustom: true })
             return;
 
         _isLoading = true;
         try
         {
-            RebuildWidgetPresetCombo(null, includeUnsavedCustom: true);
-        }
-        finally
-        {
-            _isLoading = false;
-        }
-    }
-
-    private void EnsureUnsavedCustomSelectionSelected()
-    {
-        _isCustomSelectionStyle = true;
-        if (SelectionStyleCombo.SelectedItem is SelectionStyleChoice { IsUnsavedCustom: true })
-            return;
-
-        _isLoading = true;
-        try
-        {
-            RebuildSelectionPresetCombo(null, includeUnsavedCustom: true);
+            RebuildStylePresetCombo(null, includeUnsavedCustom: true);
         }
         finally
         {
@@ -1463,19 +1438,404 @@ public partial class SettingsWindow : Window
         if (ResetOrDeleteWidgetPresetButton is null)
             return;
 
-        ResetOrDeleteWidgetPresetButton.Content = WidgetStyleCombo.SelectedItem is ThemeChoice { IsSavedCustom: true }
+        ResetOrDeleteWidgetPresetButton.Content = WidgetStyleCombo.SelectedItem is StylePresetChoice { IsSavedCustom: true }
             ? "Delete"
             : "Reset";
     }
 
-    private void UpdateSelectionPresetButtonState()
+    private void RebuildProfileSelectors(string? selectId)
     {
-        if (ResetOrDeleteSelectionPresetButton is null)
+        var items = _profiles.Select(p => new ProfileListItem(p)).ToList();
+        var selected = items.FirstOrDefault(
+            x => string.Equals(x.Profile.Id, selectId, StringComparison.OrdinalIgnoreCase))
+            ?? items.FirstOrDefault();
+
+        ActiveProfileCombo.ItemsSource = items;
+        ActiveProfileCombo.SelectedItem = selected;
+
+        ProfilesListBox.ItemsSource = items;
+        ProfilesListBox.SelectedItem = selected;
+    }
+
+    private void UpdateAutoSwitchBadge()
+    {
+        if (AutoSwitchStatusBadge is null || AutoSwitchStatusText is null)
             return;
 
-        ResetOrDeleteSelectionPresetButton.Content = SelectionStyleCombo.SelectedItem is SelectionStyleChoice { IsSavedCustom: true }
-            ? "Delete"
-            : "Reset";
+        var enabled = AutoSwitchProfilesCheckBox.IsChecked == true;
+        AutoSwitchStatusText.Text = enabled ? "Auto-Switch ON" : "Manual";
+        AutoSwitchStatusBadge.Background = enabled
+            ? new SolidColorBrush(WpfColor.FromArgb(0x22, 0x3B, 0x82, 0xF6))
+            : new SolidColorBrush(WpfColor.FromArgb(0x18, 0x80, 0x80, 0x80));
+        AutoSwitchStatusText.Foreground = enabled
+            ? new SolidColorBrush(WpfColor.FromRgb(0x60, 0xA5, 0xFA))
+            : new SolidColorBrush(WpfColor.FromRgb(0x9E, 0xA4, 0xB0));
+    }
+
+    private void UpdateProfileButtonsState(AppProfile? profile)
+    {
+        if (ResetOrDeleteProfileButton is null || profile is null)
+            return;
+
+        ResetOrDeleteProfileButton.Content = profile.IsBuiltIn ? "Reset" : "Delete";
+    }
+
+    private void OnActiveProfileChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading || ActiveProfileCombo.SelectedItem is not ProfileListItem item)
+            return;
+
+        SwitchEditingProfile(item.Profile.Id);
+    }
+
+    private void OnProfilesListSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading || ProfilesListBox.SelectedItem is not ProfileListItem item)
+            return;
+
+        SwitchEditingProfile(item.Profile.Id);
+    }
+
+    private void SwitchEditingProfile(string targetProfileId)
+    {
+        if (string.Equals(targetProfileId, _editingProfileId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is not null)
+            SaveUiToProfile(current);
+
+        var next = _profiles.FirstOrDefault(p => string.Equals(p.Id, targetProfileId, StringComparison.OrdinalIgnoreCase));
+        if (next is null)
+            return;
+
+        _editingProfileId = next.Id;
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+            LoadProfileIntoUi(next);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+        UpdateSelectionPreview();
+    }
+
+    private void OnNewProfileClick(object sender, RoutedEventArgs e)
+    {
+        var name = PromptPresetName("New Profile", $"Profile {_profiles.Count + 1}");
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is not null)
+            SaveUiToProfile(current);
+
+        var id = $"profile-{Guid.NewGuid():N}"[..18];
+        var newProfile = new AppProfile
+        {
+            Id = id,
+            Name = name.Trim(),
+            Description = string.Empty,
+            IsBuiltIn = false
+        };
+        _profiles.Add(newProfile);
+        _editingProfileId = newProfile.Id;
+
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+            LoadProfileIntoUi(newProfile);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+        UpdateSelectionPreview();
+    }
+
+    private void OnDuplicateProfileClick(object sender, RoutedEventArgs e)
+    {
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is null)
+            return;
+
+        SaveUiToProfile(current);
+        var name = PromptPresetName("Duplicate Profile", $"{current.Name} Copy");
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        var id = $"profile-{Guid.NewGuid():N}"[..18];
+        var copy = current.Clone(id, name.Trim());
+        _profiles.Add(copy);
+        _editingProfileId = copy.Id;
+
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+            LoadProfileIntoUi(copy);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+        UpdateSelectionPreview();
+    }
+
+    private void OnRenameProfileClick(object sender, RoutedEventArgs e)
+    {
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is null)
+            return;
+
+        var name = PromptPresetName("Rename Profile", current.Name);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        current.Name = name.Trim();
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void OnResetOrDeleteProfileClick(object sender, RoutedEventArgs e)
+    {
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is null)
+            return;
+
+        if (current.IsBuiltIn)
+        {
+            if (!ConfirmAction("Reset Profile", $"Reset \"{current.Name}\" to its built-in default settings?", "Reset"))
+                return;
+
+            var reset = ProfileRegistry.TryCreateBuiltIn(current.Id);
+            if (reset is null)
+                return;
+
+            var idx = _profiles.IndexOf(current);
+            if (idx >= 0)
+                _profiles[idx] = reset;
+
+            _isLoading = true;
+            try
+            {
+                RebuildProfileSelectors(reset.Id);
+                LoadProfileIntoUi(reset);
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            UpdatePreview();
+            UpdateSelectionPreview();
+            return;
+        }
+
+        if (_profiles.Count <= 1)
+            return;
+
+        if (!ConfirmAction("Delete Profile", $"Delete profile \"{current.Name}\"? This cannot be undone.", "Delete"))
+            return;
+
+        _profiles.Remove(current);
+        var fallback = _profiles[0];
+        _editingProfileId = fallback.Id;
+
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+            LoadProfileIntoUi(fallback);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+        UpdatePreview();
+        UpdateSelectionPreview();
+    }
+
+    private void OnProfileDescriptionChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoading)
+            return;
+
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is not null)
+            current.Description = ProfileDescriptionBox.Text?.Trim() ?? string.Empty;
+    }
+
+    private void OnAutoSwitchProfilesChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateAutoSwitchBadge();
+    }
+
+    private void OnAddProfileAppClick(object sender, RoutedEventArgs e)
+    {
+        AddProfileLinkedApp(ProfileAppInputBox.Text);
+        ProfileAppInputBox.Clear();
+    }
+
+    private void OnRemoveProfileAppClick(object sender, RoutedEventArgs e)
+    {
+        if (ProfileLinkedAppsListBox.SelectedItem is not string selected)
+            return;
+
+        ProfileLinkedAppsListBox.Items.Remove(selected);
+        SyncCurrentProfileLinkedApps();
+    }
+
+    private void OnPickProfileAppClick(object sender, RoutedEventArgs e)
+    {
+        if (_pickProfileAppTimer is not null)
+        {
+            StopPickProfileAppTimer();
+            return;
+        }
+
+        _pickProfileCountdownSeconds = 3;
+        PickProfileAppButton.Content = $"Switch ({_pickProfileCountdownSeconds}s)";
+        PickProfileAppStatusText.Text = "Switch to or hover over the target game/app window...";
+        PickProfileAppStatusText.Visibility = Visibility.Visible;
+
+        _pickProfileAppTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _pickProfileAppTimer.Tick += (_, _) =>
+        {
+            _pickProfileCountdownSeconds--;
+            if (_pickProfileCountdownSeconds > 0)
+            {
+                PickProfileAppButton.Content = $"Switch ({_pickProfileCountdownSeconds}s)";
+                return;
+            }
+
+            StopPickProfileAppTimer();
+            var exe = ForegroundAppService.GetForegroundExeName() ?? ForegroundAppService.GetCursorWindowExeName();
+            var selfExe = $"{Process.GetCurrentProcess().ProcessName}.exe";
+            if (!string.IsNullOrWhiteSpace(exe) && !string.Equals(exe, selfExe, StringComparison.OrdinalIgnoreCase))
+            {
+                AddProfileLinkedApp(exe);
+                PickProfileAppStatusText.Text = $"Linked: {exe}";
+                PickProfileAppStatusText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                PickProfileAppStatusText.Text = "Could not detect target app. Try typing the .exe name manually.";
+                PickProfileAppStatusText.Visibility = Visibility.Visible;
+            }
+        };
+        _pickProfileAppTimer.Start();
+    }
+
+    private void StopPickProfileAppTimer()
+    {
+        if (_pickProfileAppTimer is not null)
+        {
+            _pickProfileAppTimer.Stop();
+            _pickProfileAppTimer = null;
+        }
+        if (PickProfileAppButton is not null)
+            PickProfileAppButton.Content = "Pick App";
+    }
+
+    private void AddProfileLinkedApp(string? rawName)
+    {
+        var name = rawName?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        foreach (string existing in ProfileLinkedAppsListBox.Items)
+        {
+            if (string.Equals(existing, name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+
+        ProfileLinkedAppsListBox.Items.Add(name);
+        SyncCurrentProfileLinkedApps();
+    }
+
+    private void SyncCurrentProfileLinkedApps()
+    {
+        var current = _profiles.FirstOrDefault(p => string.Equals(p.Id, _editingProfileId, StringComparison.OrdinalIgnoreCase));
+        if (current is null)
+            return;
+
+        current.LinkedApps = ProfileLinkedAppsListBox.Items.Cast<string>().ToList();
+        _isLoading = true;
+        try
+        {
+            RebuildProfileSelectors(_editingProfileId);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private bool ConfirmAction(string title, string message, string confirmLabel)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Style = (Style)System.Windows.Application.Current.FindResource("ModernWindowStyle"),
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            MinWidth = 340,
+            MaxWidth = 440
+        };
+
+        var root = new StackPanel { Margin = new Thickness(18, 16, 18, 16) };
+        root.Children.Add(new TextBlock
+        {
+            Text = message,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13,
+            Margin = new Thickness(0, 0, 0, 16)
+        });
+
+        var buttons = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right
+        };
+
+        var cancelBtn = new WpfButton
+        {
+            Content = "Cancel",
+            Padding = new Thickness(14, 5, 14, 5),
+            Margin = new Thickness(0, 0, 8, 0),
+            IsCancel = true
+        };
+        var confirmBtn = new WpfButton
+        {
+            Content = confirmLabel,
+            Padding = new Thickness(16, 5, 16, 5),
+            IsDefault = true
+        };
+        confirmBtn.Click += (_, _) => dialog.DialogResult = true;
+
+        buttons.Children.Add(cancelBtn);
+        buttons.Children.Add(confirmBtn);
+        root.Children.Add(buttons);
+        dialog.Content = root;
+
+        return dialog.ShowDialog() == true;
     }
 
     private string? PromptPresetName(string title, string defaultName)
@@ -1563,7 +1923,10 @@ public partial class SettingsWindow : Window
         ShapeSpacingExpander,
         ColorsExpander,
         EffectsDisplayExpander,
-        SelectionRectangleExpander
+        SelectionRectangleExpander,
+        ProfileManagementExpander,
+        ProfileNotesExpander,
+        ProfileAutoSwitchExpander
     ];
 
     private void OnSectionExpanderChanged(object sender, RoutedEventArgs e)
@@ -1786,6 +2149,7 @@ public partial class SettingsWindow : Window
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         StopPickAppTimer();
+        StopPickProfileAppTimer();
         CancelRecording();
         if (!_allowClose)
         {

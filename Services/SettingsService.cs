@@ -26,7 +26,7 @@ public sealed class SettingsService
         try
         {
             if (!File.Exists(_settingsPath))
-                return new AppSettings();
+                return Normalize(new AppSettings());
 
             var json = File.ReadAllText(_settingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
@@ -44,7 +44,7 @@ public sealed class SettingsService
             {
                 AppLogger.LogError("SettingsService.BackupBad", backupEx);
             }
-            return new AppSettings();
+            return Normalize(new AppSettings());
         }
     }
 
@@ -98,7 +98,77 @@ public sealed class SettingsService
 
         settings.SavedWidgetThemes ??= [];
         settings.SavedSelectionStyles ??= [];
+        settings.SavedStylePresets ??= [];
         settings.CollapsedSections ??= [];
+        settings.DismissMode ??= settings.GetEffectiveDismissMode();
+
+        // Migrate legacy WidgetThemes to unified StylePresets when not already present.
+        foreach (var legacyWidget in settings.SavedWidgetThemes)
+        {
+            if (string.IsNullOrWhiteSpace(legacyWidget.Id))
+                continue;
+            if (settings.SavedStylePresets.Any(p => string.Equals(p.Id, legacyWidget.Id, StringComparison.OrdinalIgnoreCase)) ||
+                StylePresetRegistry.IsBuiltIn(legacyWidget.Id))
+            {
+                continue;
+            }
+
+            var matchingSelection = settings.SavedSelectionStyles.FirstOrDefault(
+                s => string.Equals(s.Id, settings.SelectionStyleId, StringComparison.OrdinalIgnoreCase))
+                ?? SelectionStyleRegistry.GetById(settings.SelectionStyleId);
+
+            settings.SavedStylePresets.Add(new StylePreset
+            {
+                Id = legacyWidget.Id,
+                Name = legacyWidget.Name,
+                Widget = legacyWidget,
+                Selection = matchingSelection with { Id = legacyWidget.Id, Name = legacyWidget.Name }
+            });
+        }
+
+        settings.Profiles ??= [];
+        if (!settings.Profiles.Any(p => string.Equals(p.Id, ProfileRegistry.DefaultProfileId, StringComparison.OrdinalIgnoreCase)))
+        {
+            var defaultProfile = ProfileRegistry.CreateDefaultProfile();
+            defaultProfile.CopyFromSettings(settings);
+            settings.Profiles.Insert(0, defaultProfile);
+        }
+
+        if (!settings.Profiles.Any(p => string.Equals(p.Id, ProfileRegistry.PetitPlanetProfileId, StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.Profiles.Add(ProfileRegistry.CreatePetitPlanetProfile());
+        }
+
+        if (!settings.Profiles.Any(p => string.Equals(p.Id, ProfileRegistry.WebBrowsersProfileId, StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.Profiles.Add(ProfileRegistry.CreateWebBrowsersProfile());
+        }
+
+        if (!settings.Profiles.Any(p => string.Equals(p.Id, ProfileRegistry.ReadingPdfProfileId, StringComparison.OrdinalIgnoreCase)))
+        {
+            settings.Profiles.Add(ProfileRegistry.CreateReadingPdfProfile());
+        }
+
+        foreach (var profile in settings.Profiles)
+        {
+            profile.TriggerVirtualKeys = profile.TriggerVirtualKeys is { Count: > 0 }
+                ? profile.TriggerVirtualKeys.Select(TriggerKeyHelper.NormalizeVk).Distinct().ToList()
+                : [TriggerKeyHelper.VK_SHIFT];
+            profile.LinkedApps = profile.LinkedApps is null
+                ? []
+                : profile.LinkedApps
+                    .Select(a => a?.Trim() ?? string.Empty)
+                    .Where(a => a.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+        }
+
+        var activeProfile = settings.Profiles.FirstOrDefault(
+            p => string.Equals(p.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase))
+            ?? settings.Profiles[0];
+        settings.ActiveProfileId = activeProfile.Id;
+        activeProfile.ApplyToSettings(settings);
+
         return settings;
     }
 }

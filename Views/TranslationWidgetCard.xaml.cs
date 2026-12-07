@@ -43,6 +43,19 @@ public partial class TranslationWidgetCard : WpfUserControl
         _loadingStoryboard = TryFindResource("TypingDotsStoryboard") as Storyboard;
     }
 
+    public void ApplyAppearance(WidgetAppearanceOptions options)
+    {
+        ApplyStyle(
+            options.Theme,
+            options.FontFamily,
+            options.FontSize,
+            options.FontWeight,
+            options.ShowOriginalText,
+            options.ShowShadow,
+            options.LineHeightMultiplier,
+            options.TextAlignment);
+    }
+
     public void ApplyStyle(
         WidgetTheme theme,
         string fontFamily,
@@ -93,7 +106,7 @@ public partial class TranslationWidgetCard : WpfUserControl
         SourceTextBlock.Margin = _showActionButtons ? new Thickness(0, 0, 10, 0) : new Thickness(0);
         ApplyTextAlignment(_lastIsRtl);
         HeaderGrid.Visibility = (showOriginalText || _showActionButtons) ? Visibility.Visible : Visibility.Collapsed;
-        HeaderGrid.Margin = showOriginalText ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 0, 2);
+        HeaderGrid.Margin = HeaderGrid.Visibility == Visibility.Visible ? new Thickness(0, 0, 0, 6) : new Thickness(0);
 
         TranslatedTextBlock.Foreground = ParseBrush(theme.TranslationForeground, WpfBrushes.White);
         LoadingDot1.Fill = LoadingDot2.Fill = LoadingDot3.Fill = TranslatedTextBlock.Foreground;
@@ -136,13 +149,11 @@ public partial class TranslationWidgetCard : WpfUserControl
     public void SetMinimumCardSize(double minWidth, double minHeight)
     {
         var isCover = minWidth > 0 || minHeight > 0;
-        CardBorder.Width = isCover ? minWidth : double.NaN;
+        CardBorder.Width = double.NaN;
         CardBorder.MinWidth = isCover ? minWidth : 0;
         CardBorder.MinHeight = isCover ? minHeight : 0;
-        CardBorder.Padding = isCover ? new Thickness(0) : _configuredPadding;
-        ContentGrid.VerticalAlignment = isCover
-            ? VerticalAlignment.Center
-            : VerticalAlignment.Top;
+        CardBorder.Padding = _configuredPadding;
+        ContentGrid.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     public void SetLoading(string sourceText, bool showClose = true)

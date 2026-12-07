@@ -32,6 +32,8 @@ public partial class App : WpfApp
     private readonly LlamaServerService _llamaServerService = new();
 
     private AppSettings _settings = new();
+    private AppSettings _runtimeSettings = new();
+    private string _runtimeProfileId = ProfileRegistry.DefaultProfileId;
     private UpdateInfo? _availableUpdate;
     private GlobalHookService? _hookService;
     private SelectionOverlayWindow? _overlayWindow;
@@ -40,6 +42,8 @@ public partial class App : WpfApp
 
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _enableMenuItem;
+    private Forms.ToolStripMenuItem? _profileMenuItem;
+    private System.Windows.Threading.DispatcherTimer? _profileWatchTimer;
     private Drawing.Icon? _appIcon;
     private ImageSource? _wpfAppIcon;
     private CancellationTokenSource? _captureCts;
@@ -92,7 +96,10 @@ public partial class App : WpfApp
             CanStartCapture = CanInitiateOrCompleteCapture,
             CanCompleteCapture = CanInitiateOrCompleteCapture
         };
-        ApplySettingsToRuntime(_settings);
+        _runtimeProfileId = _settings.ActiveProfileId;
+        _runtimeSettings = BuildRuntimeSettingsForProfile(GetActiveProfile(_settings));
+        ApplySettingsToRuntime(_runtimeSettings);
+        StartProfileWatcher();
         _hookService.CaptureStarted += OnCaptureStarted;
         _hookService.CaptureCancelled += OnCaptureCancelled;
         _hookService.CaptureCompleted += OnCaptureCompleted;
@@ -100,7 +107,7 @@ public partial class App : WpfApp
         _hookService.Start();
 
         // Warm up the OCR engine and active translator off the UI thread to reduce first-capture latency.
-        var initialOcrLang = _settings.OcrLanguage;
+        var initialOcrLang = _runtimeSettings.OcrLanguage;
         _ = Task.Run(() => _ocrService.WarmUp(initialOcrLang));
         _translationService.WarmUp();
 
@@ -188,15 +195,20 @@ public partial class App : WpfApp
         _enableMenuItem.CheckedChanged += (_, _) =>
         {
             _settings.IsEnabled = _enableMenuItem.Checked;
+            _runtimeSettings.IsEnabled = _enableMenuItem.Checked;
             _settingsService.Save(_settings);
-            ApplySettingsToRuntime(_settings);
+            ApplySettingsToRuntime(_runtimeSettings);
         };
+
+        _profileMenuItem = new Forms.ToolStripMenuItem("Profile");
+        RebuildProfileTrayMenu();
 
         var exitItem = new Forms.ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitApplication();
 
         menu.Items.Add(settingsItem);
         menu.Items.Add(_enableMenuItem);
+        menu.Items.Add(_profileMenuItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         if (ElevationService.IsAdministrator())
@@ -268,7 +280,149 @@ public partial class App : WpfApp
         _settings = updated;
         _settingsService.Save(_settings);
         StartupService.SetEnabled(_settings.StartWithWindows);
-        ApplySettingsToRuntime(_settings);
+        RebuildProfileTrayMenu();
+
+        var targetProfile = ResolveTargetProfileForForeground();
+        _runtimeProfileId = targetProfile.Id;
+        _runtimeSettings = BuildRuntimeSettingsForProfile(targetProfile);
+        ApplySettingsToRuntime(_runtimeSettings);
+    }
+
+    private void StartProfileWatcher()
+    {
+        _profileWatchTimer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background,
+            Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(750)
+        };
+        _profileWatchTimer.Tick += (_, _) => CheckAutoSwitchProfile();
+        _profileWatchTimer.Start();
+    }
+
+    private void CheckAutoSwitchProfile()
+    {
+        if (!_settings.AutoSwitchProfiles || _settings.Profiles.Count == 0)
+            return;
+
+        if (!_settings.Profiles.Any(p => p.LinkedApps.Count > 0))
+            return;
+
+        var targetProfile = ResolveTargetProfileForForeground();
+        if (string.Equals(targetProfile.Id, _runtimeProfileId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _runtimeProfileId = targetProfile.Id;
+        _runtimeSettings = BuildRuntimeSettingsForProfile(targetProfile);
+        ApplySettingsToRuntime(_runtimeSettings);
+    }
+
+    private AppProfile ResolveTargetProfileForForeground()
+    {
+        if (_settings.AutoSwitchProfiles)
+        {
+            var fgExe = ForegroundAppService.GetForegroundExeName();
+            if (!string.IsNullOrWhiteSpace(fgExe))
+            {
+                var fgNoExt = System.IO.Path.GetFileNameWithoutExtension(fgExe);
+                foreach (var profile in _settings.Profiles)
+                {
+                    if (profile.LinkedApps.Count == 0)
+                        continue;
+
+                    foreach (var linked in profile.LinkedApps)
+                    {
+                        var linkedNoExt = System.IO.Path.GetFileNameWithoutExtension(linked);
+                        if (string.Equals(linked, fgExe, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(linkedNoExt, fgNoExt, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return profile;
+                        }
+                    }
+                }
+            }
+        }
+
+        return GetActiveProfile(_settings);
+    }
+
+    private static AppProfile GetActiveProfile(AppSettings settings)
+    {
+        return settings.Profiles.FirstOrDefault(
+            p => string.Equals(p.Id, settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase))
+            ?? settings.Profiles.FirstOrDefault()
+            ?? ProfileRegistry.CreateDefaultProfile();
+    }
+
+    private AppSettings BuildRuntimeSettingsForProfile(AppProfile profile)
+    {
+        var runtime = new AppSettings
+        {
+            IsEnabled = _settings.IsEnabled,
+            LocalLlmBaseUrl = _settings.LocalLlmBaseUrl,
+            LocalLlmModel = _settings.LocalLlmModel,
+            LlamaServerExePath = _settings.LlamaServerExePath,
+            LlamaModelPath = _settings.LlamaModelPath,
+            LlamaPort = _settings.LlamaPort,
+            LlamaGpuLayers = _settings.LlamaGpuLayers,
+            LlamaCtxSize = _settings.LlamaCtxSize,
+            LlamaExtraArgs = _settings.LlamaExtraArgs,
+            LlamaAutoStart = _settings.LlamaAutoStart,
+            StartWithWindows = _settings.StartWithWindows,
+            StartMinimizedToTray = _settings.StartMinimizedToTray,
+            AutoCheckUpdates = _settings.AutoCheckUpdates,
+            NotifyOnUpdate = _settings.NotifyOnUpdate,
+            SavedStylePresets = _settings.SavedStylePresets,
+            SavedWidgetThemes = _settings.SavedWidgetThemes,
+            SavedSelectionStyles = _settings.SavedSelectionStyles,
+            ActiveProfileId = profile.Id,
+            AutoSwitchProfiles = _settings.AutoSwitchProfiles,
+            Profiles = _settings.Profiles,
+            AppScopeMode = _settings.AppScopeMode,
+            ScopedApps = _settings.ScopedApps,
+            ShowInScreenCapture = _settings.ShowInScreenCapture
+        };
+        profile.ApplyToSettings(runtime);
+        return runtime;
+    }
+
+    private void RebuildProfileTrayMenu()
+    {
+        if (_profileMenuItem is null)
+            return;
+
+        _profileMenuItem.DropDownItems.Clear();
+        foreach (var profile in _settings.Profiles)
+        {
+            var isActive = string.Equals(profile.Id, _settings.ActiveProfileId, StringComparison.OrdinalIgnoreCase);
+            var item = new Forms.ToolStripMenuItem(profile.Name)
+            {
+                Checked = isActive
+            };
+            var profileId = profile.Id;
+            item.Click += (_, _) => SwitchActiveProfileFromTray(profileId);
+            _profileMenuItem.DropDownItems.Add(item);
+        }
+    }
+
+    private void SwitchActiveProfileFromTray(string profileId)
+    {
+        var profile = _settings.Profiles.FirstOrDefault(
+            p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase));
+        if (profile is null)
+            return;
+
+        _settings.ActiveProfileId = profile.Id;
+        profile.ApplyToSettings(_settings);
+        _settingsService.Save(_settings);
+        RebuildProfileTrayMenu();
+
+        _runtimeProfileId = profile.Id;
+        _runtimeSettings = BuildRuntimeSettingsForProfile(profile);
+        ApplySettingsToRuntime(_runtimeSettings);
+
+        if (_settingsWindow is not null && _settingsWindow.IsVisible)
+            _settingsWindow.LoadFromSettings(_settings);
     }
 
     private void ApplySettingsToRuntime(AppSettings settings)
@@ -296,20 +450,12 @@ public partial class App : WpfApp
         _overlayWindow?.SetExcludeFromCapture(excludeFromCapture);
         _popupWindow?.SetExcludeFromCapture(excludeFromCapture);
         _overlayWindow?.ApplyStyle(selectionStyle);
-        _popupWindow?.SetMaxWidth(settings.PopupMaxWidth);
         _popupWindow?.SetCoverSelectedArea(settings.CoverSelectedArea);
-        _popupWindow?.ConfigureAutoHideOnMouseMove(settings.AutoHideOnMouseMove, settings.AutoHideMouseDistance);
-        _popupWindow?.ApplyAppearance(
-            theme,
-            settings.PopupFontFamily,
-            settings.PopupFontSize,
-            settings.PopupFontWeight,
-            settings.ShowOriginalText,
-            settings.ShowWidgetShadow,
-            settings.PopupLineHeight,
-            settings.PopupTextAlignment);
+        _popupWindow?.ConfigureAutoHideOnMouseMove(settings.GetEffectiveAutoHideOnMouseMove(), settings.AutoHideMouseDistance);
+        _popupWindow?.ApplyAppearance(WidgetAppearanceOptions.FromSettings(settings, theme));
 
         if (GoogleFontService.IsGoogleFont(settings.PopupFontFamily) &&
+            !GoogleFontService.IsSystemFontInstalled(settings.PopupFontFamily) &&
             !GoogleFontService.HasCachedFont(settings.PopupFontFamily))
         {
             _ = EnsureGoogleFontAndReapplyAsync(settings);
@@ -324,18 +470,10 @@ public partial class App : WpfApp
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    if (string.Equals(_settings.PopupFontFamily, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(_runtimeSettings.PopupFontFamily, settings.PopupFontFamily, StringComparison.OrdinalIgnoreCase))
                     {
-                        var theme = ResolveWidgetTheme(_settings);
-                        _popupWindow?.ApplyAppearance(
-                            theme,
-                            _settings.PopupFontFamily,
-                            _settings.PopupFontSize,
-                            _settings.PopupFontWeight,
-                            _settings.ShowOriginalText,
-                            _settings.ShowWidgetShadow,
-                            _settings.PopupLineHeight,
-                            _settings.PopupTextAlignment);
+                        var theme = ResolveWidgetTheme(_runtimeSettings);
+                        _popupWindow?.ApplyAppearance(WidgetAppearanceOptions.FromSettings(_runtimeSettings, theme));
                     }
                 });
             }
@@ -351,9 +489,7 @@ public partial class App : WpfApp
         if (settings.CustomTheme is not null)
             return settings.CustomTheme;
 
-        var saved = settings.SavedWidgetThemes?.FirstOrDefault(
-            t => string.Equals(t.Id, settings.WidgetStyleId, StringComparison.OrdinalIgnoreCase));
-        return saved ?? WidgetThemeRegistry.GetById(settings.WidgetStyleId);
+        return StylePresetRegistry.GetById(settings.WidgetStyleId, settings.SavedStylePresets).Widget;
     }
 
     private static SelectionStyle ResolveSelectionStyle(AppSettings settings)
@@ -361,17 +497,15 @@ public partial class App : WpfApp
         if (settings.CustomSelectionStyle is not null)
             return settings.CustomSelectionStyle;
 
-        var saved = settings.SavedSelectionStyles?.FirstOrDefault(
-            s => string.Equals(s.Id, settings.SelectionStyleId, StringComparison.OrdinalIgnoreCase));
-        return saved ?? SelectionStyleRegistry.GetById(settings.SelectionStyleId);
+        return StylePresetRegistry.GetById(settings.WidgetStyleId, settings.SavedStylePresets).Selection;
     }
 
     private bool CanInitiateOrCompleteCapture()
     {
-        if (!ForegroundAppService.IsForegroundAppAllowed(_settings.AppScopeMode, _settings.ScopedApps))
+        if (!ForegroundAppService.IsForegroundAppAllowed(_runtimeSettings.AppScopeMode, _runtimeSettings.ScopedApps))
             return false;
 
-        if (_settings.RequireVisibleCursor && !CursorVisibilityService.IsCursorVisible())
+        if (_runtimeSettings.RequireVisibleCursor && !CursorVisibilityService.IsCursorVisible())
             return false;
 
         return true;
@@ -402,7 +536,7 @@ public partial class App : WpfApp
 
     private void OnCaptureStarted(Drawing.Point startPoint)
     {
-        _overlayWindow?.BeginTracking(startPoint, _settings.MinDragDistance);
+        _overlayWindow?.BeginTracking(startPoint, _runtimeSettings.MinDragDistance);
     }
 
     private void OnCaptureCancelled()
@@ -419,7 +553,7 @@ public partial class App : WpfApp
             var dx = endPoint.X - startPoint.X;
             var dy = endPoint.Y - startPoint.Y;
             var distance = Math.Sqrt((double)dx * dx + (double)dy * dy);
-            if (distance < _settings.MinDragDistance)
+            if (distance < _runtimeSettings.MinDragDistance)
                 return;
 
             _lastStartPoint = startPoint;
@@ -478,11 +612,11 @@ public partial class App : WpfApp
             if (rect.Width <= 0 || rect.Height <= 0)
                 return;
 
-            _popupWindow?.SetPlacement(startPoint, endPoint, rect, _settings.PopupPosition);
+            _popupWindow?.SetPlacement(startPoint, endPoint, rect, _runtimeSettings.PopupPosition);
 
-            var useSmartColors = _settings.UseSmartColors;
-            var preserveHighlights = _settings.PreserveHighlightColors;
-            var activeTheme = ResolveWidgetTheme(_settings);
+            var useSmartColors = _runtimeSettings.UseSmartColors;
+            var preserveHighlights = _runtimeSettings.PreserveHighlightColors;
+            var activeTheme = ResolveWidgetTheme(_runtimeSettings);
             (string BackgroundHex, string TextHex)? smartColors = null;
 
             Drawing.Bitmap? capturedBitmap = null;
@@ -508,20 +642,13 @@ public partial class App : WpfApp
 
                 if (smartColors is { } sc)
                 {
-                    _popupWindow?.ApplyAppearance(
-                        activeTheme with { Background = sc.BackgroundHex, TranslationForeground = sc.TextHex },
-                        _settings.PopupFontFamily,
-                        _settings.PopupFontSize,
-                        _settings.PopupFontWeight,
-                        _settings.ShowOriginalText,
-                        _settings.ShowWidgetShadow,
-                        _settings.PopupLineHeight,
-                        _settings.PopupTextAlignment);
+                    var smartTheme = activeTheme with { Background = sc.BackgroundHex, TranslationForeground = sc.TextHex };
+                    _popupWindow?.ApplyAppearance(WidgetAppearanceOptions.FromSettings(_runtimeSettings, smartTheme));
                 }
 
                 var ocrResult = await _ocrService.RecognizeDetailedAsync(
                     softwareBitmap,
-                    _settings.OcrLanguage,
+                    _runtimeSettings.OcrLanguage,
                     capturedBitmap,
                     preserveHighlights);
                 var ocrText = ocrResult.Text;
@@ -557,7 +684,7 @@ public partial class App : WpfApp
             AppLogger.LogError("App.ExecuteCaptureAsync", ex);
             try
             {
-                _popupWindow?.ShowError(endPoint, "Kashaf", $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+                _popupWindow?.ShowError(endPoint, "Kashaf", $"Translation failed: {ex.Message}", _runtimeSettings.GetEffectivePopupDurationSeconds());
             }
             catch (Exception uiEx)
             {
@@ -568,11 +695,12 @@ public partial class App : WpfApp
 
     private async Task TranslateAndShowAsync(string ocrText, Drawing.Point endPoint, CancellationToken ct, bool bypassCache = false)
     {
+        var durationSec = _runtimeSettings.GetEffectivePopupDurationSeconds();
         try
         {
-            _popupWindow?.ShowLoading(endPoint, ocrText, _settings.PopupDurationSeconds);
+            _popupWindow?.ShowLoading(endPoint, ocrText, durationSec);
 
-            var useTaggedInput = _settings.PreserveHighlightColors
+            var useTaggedInput = _runtimeSettings.PreserveHighlightColors
                 && !string.IsNullOrWhiteSpace(_lastTaggedOcrText)
                 && _lastHighlightPalette is { Count: > 0 };
 
@@ -580,7 +708,7 @@ public partial class App : WpfApp
 
             var (translated, _) = await _translationService.TranslateAsync(
                 inputToTranslate,
-                _settings.TargetLanguage,
+                _runtimeSettings.TargetLanguage,
                 "auto",
                 ct,
                 bypassCache);
@@ -590,7 +718,7 @@ public partial class App : WpfApp
 
             if (string.IsNullOrWhiteSpace(translated))
             {
-                _popupWindow?.ShowError(endPoint, ocrText, "Translation returned empty.", _settings.PopupDurationSeconds);
+                _popupWindow?.ShowError(endPoint, ocrText, "Translation returned empty.", durationSec);
                 return;
             }
 
@@ -603,9 +731,9 @@ public partial class App : WpfApp
                 segments = parsed.Segments;
             }
 
-            _popupWindow?.ShowResult(ocrText, displayText, _settings.TargetLanguage, _settings.PopupDurationSeconds, _lastOcrIsCentered, segments);
+            _popupWindow?.ShowResult(ocrText, displayText, _runtimeSettings.TargetLanguage, durationSec, _lastOcrIsCentered, segments);
 
-            if (_settings.AutoCopyTranslation)
+            if (_runtimeSettings.AutoCopyTranslation)
                 await TryCopyToClipboardAsync(displayText, ct);
         }
         catch (OperationCanceledException)
@@ -616,7 +744,7 @@ public partial class App : WpfApp
             AppLogger.LogError("App.TranslateAndShowAsync", ex);
             try
             {
-                _popupWindow?.ShowError(endPoint, ocrText, $"Translation failed: {ex.Message}", _settings.PopupDurationSeconds);
+                _popupWindow?.ShowError(endPoint, ocrText, $"Translation failed: {ex.Message}", durationSec);
             }
             catch (Exception uiEx)
             {
@@ -745,6 +873,7 @@ public partial class App : WpfApp
             AppLogger.LogError("App.ExitApplication.SaveSettings", ex);
         }
 
+        _profileWatchTimer?.Stop();
         _ipcCts?.Cancel();
         _ipcCts?.Dispose();
         _showSettingsEvent?.Dispose();

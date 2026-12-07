@@ -170,6 +170,7 @@
     <Grid Margin="16,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -218,8 +219,46 @@
             </StackPanel>
         </Grid>
 
-        <!-- 2-Tab Content -->
-        <TabControl Grid.Row="1" Style="{StaticResource SegmentedTabControlStyle}">
+        <!-- Active Profile Bar -->
+        <Border Grid.Row="1"
+                Margin="0,0,16,8"
+                Padding="10,7"
+                CornerRadius="8"
+                Background="#14808080"
+                BorderBrush="#24808080"
+                BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Editing Profile"
+                           FontSize="12"
+                           Opacity="0.78"
+                           VerticalAlignment="Center" />
+                <ComboBox x:Name="ActiveProfileCombo"
+                          Grid.Column="2"
+                          SelectionChanged="OnActiveProfileChanged" />
+                <Border x:Name="AutoSwitchStatusBadge"
+                        Grid.Column="4"
+                        CornerRadius="4"
+                        Padding="8,3"
+                        Background="#223B82F6"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="AutoSwitchStatusText"
+                               Text="Auto-Switch ON"
+                               FontSize="11"
+                               Foreground="#FF60A5FA" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 3-Tab Content -->
+        <TabControl Grid.Row="2" Style="{StaticResource SegmentedTabControlStyle}">
             <!-- Tab 1: General -->
             <TabItem Style="{StaticResource SegmentedTabItemStyle}">
                 <TabItem.Header>
@@ -641,6 +680,7 @@
                             Background="#1A708090"
                             Margin="0,0,16,10">
                         <local:TranslationWidgetCard x:Name="PreviewCard"
+                                                     MinWidth="180"
                                                      IsHitTestVisible="False"
                                                      HorizontalAlignment="Center"
                                                      VerticalAlignment="Center" />
@@ -667,7 +707,7 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Preset Theme" VerticalAlignment="Center" />
+                                        <TextBlock Text="Style Preset" VerticalAlignment="Center" />
                                         <ComboBox x:Name="WidgetStyleCombo"
                                                   Grid.Column="1"
                                                   SelectionChanged="OnPresetChanged" />
@@ -857,11 +897,20 @@
                                     <CheckBox x:Name="UseSmartColorsCheckBox"
                                               Margin="0,0,0,6"
                                               Content="Use smart color system"
-                                              ToolTip="Automatically detects background and text colors from each selected region and applies them to the widget background and translation text." />
+                                              ToolTip="Automatically detects background and text colors from each selected region and applies them to the widget background and translation text."
+                                              Checked="OnSmartColorsChanged"
+                                              Unchecked="OnSmartColorsChanged" />
                                     <CheckBox x:Name="PreserveHighlightColorsCheckBox"
-                                              Margin="0,0,0,10"
+                                              Margin="0,0,0,6"
                                               Content="Preserve highlighted word colors"
                                               ToolTip="Detects colored/highlighted words in the selected text and preserves their colors in the translation (works best with Bing, Microsoft, or Local LLM)." />
+                                    <TextBlock x:Name="SmartColorsOverrideHint"
+                                               Text="Background and Translation Text colors are controlled automatically by Smart Colors."
+                                               FontSize="11"
+                                               Opacity="0.72"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,8"
+                                               Visibility="Collapsed" />
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -869,7 +918,7 @@
                                             <ColumnDefinition Width="12" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
+                                        <StackPanel x:Name="BgColorFieldPanel" Grid.Column="0">
                                             <TextBlock Text="Background" Style="{StaticResource FieldLabelStyle}" />
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -901,7 +950,7 @@
                                             <ColumnDefinition Width="12" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
+                                        <StackPanel x:Name="TranslationColorFieldPanel" Grid.Column="0">
                                             <TextBlock Text="Translation Text" Style="{StaticResource FieldLabelStyle}" />
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -1082,7 +1131,18 @@
                                         <ComboBox x:Name="PopupPositionCombo" Grid.Column="1" />
                                     </Grid>
 
-                                    <Grid Margin="0,0,0,8">
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Dismiss Mode" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="DismissModeCombo"
+                                                  Grid.Column="1"
+                                                  SelectionChanged="OnDismissModeChanged" />
+                                    </Grid>
+
+                                    <Grid x:Name="PopupDurationPanel" Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="115" />
                                             <ColumnDefinition Width="*" />
@@ -1091,7 +1151,7 @@
                                         <TextBlock Text="Auto-Hide Timer" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
                                         <Slider x:Name="PopupDurationSlider"
                                                 Grid.Column="1"
-                                                Minimum="0"
+                                                Minimum="1"
                                                 Maximum="30"
                                                 TickFrequency="1"
                                                 IsSnapToTickEnabled="True"
@@ -1104,19 +1164,13 @@
                                                    VerticalAlignment="Center" />
                                     </Grid>
 
-                                    <CheckBox x:Name="AutoHideMouseMoveCheckBox"
-                                              Margin="0,0,0,6"
-                                              Content="Hide popup when mouse moves away"
-                                              Checked="OnAutoHideMouseMoveChanged"
-                                              Unchecked="OnAutoHideMouseMoveChanged" />
-
-                                    <Grid x:Name="AutoHideDistancePanel" Margin="22,0,0,0">
+                                    <Grid x:Name="AutoHideDistancePanel" Margin="0,0,0,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="93" />
+                                            <ColumnDefinition Width="115" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="56" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Away Distance" FontSize="11.5" Opacity="0.78" VerticalAlignment="Center" />
+                                        <TextBlock Text="Away Distance" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
                                         <Slider x:Name="AutoHideMouseDistanceSlider"
                                                 Grid.Column="1"
                                                 Minimum="60"
@@ -1161,31 +1215,6 @@
                                                    RadiusX="3"
                                                    RadiusY="3" />
                                     </Border>
-
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Selection Preset" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="SelectionStyleCombo"
-                                                  Grid.Column="1"
-                                                  SelectionChanged="OnSelectionPresetChanged" />
-                                        <Button x:Name="SaveSelectionPresetButton"
-                                                Content="Save"
-                                                Grid.Column="2"
-                                                Padding="10,4"
-                                                Margin="6,0,0,0"
-                                                Click="OnSaveSelectionPresetClick" />
-                                        <Button x:Name="ResetOrDeleteSelectionPresetButton"
-                                                Content="Reset"
-                                                Grid.Column="3"
-                                                Padding="10,4"
-                                                Margin="6,0,0,0"
-                                                Click="OnResetOrDeleteSelectionPresetClick" />
-                                    </Grid>
 
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -1289,10 +1318,142 @@
                     </ScrollViewer>
                 </Grid>
             </TabItem>
+
+            <!-- Tab 3: Profiles -->
+            <TabItem Style="{StaticResource SegmentedTabItemStyle}">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Text="&#xE77B;"
+                                   FontSize="13"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,6,0" />
+                        <TextBlock Text="Profiles" VerticalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,4,0,4">
+                    <StackPanel Margin="0,0,16,0">
+                        <!-- Card 1: Profile Management -->
+                        <Expander x:Name="ProfileManagementExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Profile Management"
+                                  Tag="ProfileManagement"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
+                            <StackPanel>
+                                <ListBox x:Name="ProfilesListBox"
+                                         Height="168"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         Margin="0,0,0,8"
+                                         SelectionChanged="OnProfilesListSelectionChanged" />
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Content="New"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"
+                                            Click="OnNewProfileClick" />
+                                    <Button Content="Duplicate"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"
+                                            Click="OnDuplicateProfileClick" />
+                                    <Button Content="Rename"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"
+                                            Click="OnRenameProfileClick" />
+                                    <Button x:Name="ResetOrDeleteProfileButton"
+                                            Content="Reset"
+                                            Padding="12,5"
+                                            Click="OnResetOrDeleteProfileClick" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Card 2: Profile Notes & Instructions -->
+                        <Expander x:Name="ProfileNotesExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Profile Instructions &amp; Notes"
+                                  Tag="ProfileNotes"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
+                            <StackPanel>
+                                <TextBlock Text="Shown here so you or another user know how to use and dismiss this profile:"
+                                           FontSize="11.5"
+                                           Opacity="0.72"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,6" />
+                                <TextBox x:Name="ProfileDescriptionBox"
+                                         AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         MinHeight="64"
+                                         MaxHeight="120"
+                                         VerticalScrollBarVisibility="Auto"
+                                         TextChanged="OnProfileDescriptionChanged" />
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Card 3: Auto-Switch by Game / App -->
+                        <Expander x:Name="ProfileAutoSwitchExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Margin="0"
+                                  Header="Auto-Switch by Game / App"
+                                  Tag="ProfileAutoSwitch"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
+                            <StackPanel>
+                                <CheckBox x:Name="AutoSwitchProfilesCheckBox"
+                                          Margin="0,0,0,8"
+                                          Content="Automatically switch to a linked profile when its game/app is active"
+                                          Checked="OnAutoSwitchProfilesChanged"
+                                          Unchecked="OnAutoSwitchProfilesChanged" />
+                                <TextBlock Text="Linked executables for this profile (e.g. PetitPlanet.exe):"
+                                           FontSize="11.5"
+                                           Opacity="0.72"
+                                           Margin="0,0,0,6" />
+                                <ListBox x:Name="ProfileLinkedAppsListBox"
+                                         Height="88"
+                                         Margin="0,0,0,8" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProfileAppInputBox"
+                                             Grid.Column="0"
+                                             Margin="0,0,6,0" />
+                                    <Button Content="Add"
+                                            Grid.Column="1"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"
+                                            Click="OnAddProfileAppClick" />
+                                    <Button x:Name="PickProfileAppButton"
+                                            Content="Pick App"
+                                            Grid.Column="2"
+                                            Padding="10,5"
+                                            Margin="0,0,6,0"
+                                            ToolTip="Click, then hover over the target game/app window for 3 seconds"
+                                            Click="OnPickProfileAppClick" />
+                                    <Button Content="Remove"
+                                            Grid.Column="3"
+                                            Padding="10,5"
+                                            Click="OnRemoveProfileAppClick" />
+                                </Grid>
+                                <TextBlock x:Name="PickProfileAppStatusText"
+                                           Margin="0,6,0,0"
+                                           FontSize="11.5"
+                                           Opacity="0.78"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
 
         <!-- Pinned Bottom Bar -->
-        <Grid Grid.Row="2" Margin="0,12,0,0">
+        <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="8" />

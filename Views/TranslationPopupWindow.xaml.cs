@@ -176,6 +176,12 @@ public partial class TranslationPopupWindow : Window
         return IntPtr.Zero;
     }
 
+    public void ApplyAppearance(WidgetAppearanceOptions options)
+    {
+        SetMaxWidth(options.MaxWidth);
+        WidgetCard.ApplyAppearance(options);
+    }
+
     public void ApplyAppearance(
         WidgetTheme theme,
         string fontFamily,
@@ -280,7 +286,7 @@ public partial class TranslationPopupWindow : Window
 
                 WidgetCard.SetMinimumCardSize(rawWidthDip, rawHeightDip);
                 var margin = WidgetCard.CardOuterMargin;
-                MaxWidth = rawWidthDip + margin.Left + margin.Right;
+                MaxWidth = Math.Max(rawWidthDip, 140) + margin.Left + margin.Right;
                 UpdateLayout();
             }
             else

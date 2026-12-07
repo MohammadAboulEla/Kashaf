@@ -83,8 +83,13 @@
                     Margin="0,2,10,2"
                     Visibility="Collapsed" />
 
-            <StackPanel Grid.Column="1">
-                <Grid x:Name="HeaderGrid" Margin="0,0,0,6">
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="HeaderGrid" Grid.Row="0" Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -132,36 +137,38 @@
                             PreviewMouseLeftButtonDown="OnCloseMouseDown" />
                 </Grid>
 
-                <TextBlock x:Name="TranslatedTextBlock"
-                           Foreground="#FFFFFFFF"
-                           FontSize="17"
-                           FontWeight="Medium"
-                           TextWrapping="Wrap"
-                           LineStackingStrategy="BlockLineHeight" />
+                <Grid Grid.Row="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="TranslatedTextBlock"
+                               Foreground="#FFFFFFFF"
+                               FontSize="17"
+                               FontWeight="Medium"
+                               TextWrapping="Wrap"
+                               LineStackingStrategy="BlockLineHeight" />
 
-                <StackPanel x:Name="LoadingDotsPanel"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Margin="0,6,0,4"
-                            Visibility="Collapsed">
-                    <Ellipse x:Name="LoadingDot1" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
-                        <Ellipse.RenderTransform>
-                            <TranslateTransform Y="0" />
-                        </Ellipse.RenderTransform>
-                    </Ellipse>
-                    <Ellipse x:Name="LoadingDot2" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
-                        <Ellipse.RenderTransform>
-                            <TranslateTransform Y="0" />
-                        </Ellipse.RenderTransform>
-                    </Ellipse>
-                    <Ellipse x:Name="LoadingDot3" Width="7" Height="7" Fill="#FFFFFFFF" Opacity="0.3">
-                        <Ellipse.RenderTransform>
-                            <TranslateTransform Y="0" />
-                        </Ellipse.RenderTransform>
-                    </Ellipse>
-                </StackPanel>
-            </StackPanel>
+                    <StackPanel x:Name="LoadingDotsPanel"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Margin="0,6,0,4"
+                                Visibility="Collapsed">
+                        <Ellipse x:Name="LoadingDot1" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
+                            <Ellipse.RenderTransform>
+                                <TranslateTransform Y="0" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                        <Ellipse x:Name="LoadingDot2" Width="7" Height="7" Margin="0,0,5,0" Fill="#FFFFFFFF" Opacity="0.3">
+                            <Ellipse.RenderTransform>
+                                <TranslateTransform Y="0" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                        <Ellipse x:Name="LoadingDot3" Width="7" Height="7" Fill="#FFFFFFFF" Opacity="0.3">
+                            <Ellipse.RenderTransform>
+                                <TranslateTransform Y="0" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                    </StackPanel>
+                </Grid>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

@@ -13,6 +13,7 @@ public static partial class GoogleFontService
     public static IReadOnlyList<string> CuratedFonts { get; } =
     [
         "Cairo",
+        "Rubik",
         "Tajawal",
         "Noto Sans Arabic",
         "IBM Plex Sans Arabic",
@@ -36,6 +37,14 @@ public static partial class GoogleFontService
 
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> DownloadLocks =
         new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Lazy<HashSet<string>> SystemFontNames = new(() =>
+        new HashSet<string>(
+            WpfFonts.SystemFontFamilies.Select(f => f.Source),
+            StringComparer.OrdinalIgnoreCase));
+
+    public static bool IsSystemFontInstalled(string? fontName) =>
+        !string.IsNullOrWhiteSpace(fontName) && SystemFontNames.Value.Contains(fontName.Trim());
 
     private static readonly string FontsRootDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -69,10 +78,20 @@ public static partial class GoogleFontService
 
     public static WpfFontFamily ResolveFontFamily(string? fontName)
     {
-        var name = string.IsNullOrWhiteSpace(fontName) ? "Segoe UI" : fontName.Trim();
+        var name = string.IsNullOrWhiteSpace(fontName) ? "Rubik" : fontName.Trim();
 
         if (LoadedCache.TryGetValue(name, out var cached))
             return cached;
+
+        if (IsSystemFontInstalled(name))
+        {
+            var sysFamily = new WpfFontFamily(
+                string.Equals(name, "Tahoma", StringComparison.OrdinalIgnoreCase)
+                    ? "Tahoma, Segoe UI"
+                    : $"{name}, Tahoma, Segoe UI");
+            LoadedCache[name] = sysFamily;
+            return sysFamily;
+        }
 
         if (HasCachedFont(name))
         {
@@ -88,7 +107,7 @@ public static partial class GoogleFontService
                     var glyph = new GlyphTypeface(new Uri(firstTtf, UriKind.Absolute));
                     var internalName = glyph.FamilyNames.Values.FirstOrDefault();
                     if (!string.IsNullOrWhiteSpace(internalName))
-                        family = new WpfFontFamily(dirUri, $"./#{internalName}");
+                        family = new WpfFontFamily(dirUri, $"./#{internalName}, Tahoma, Segoe UI");
                 }
                 catch
                 {
@@ -103,7 +122,10 @@ public static partial class GoogleFontService
             }
         }
 
-        return new WpfFontFamily(name);
+        return new WpfFontFamily(
+            string.Equals(name, "Tahoma", StringComparison.OrdinalIgnoreCase)
+                ? "Tahoma, Segoe UI"
+                : $"{name}, Tahoma, Segoe UI");
     }
 
     public static async Task<bool> EnsureDownloadedAsync(string fontName, CancellationToken ct = default)
@@ -111,7 +133,7 @@ public static partial class GoogleFontService
         if (string.IsNullOrWhiteSpace(fontName))
             return false;
 
-        if (HasCachedFont(fontName))
+        if (IsSystemFontInstalled(fontName) || HasCachedFont(fontName))
             return true;
 
         var gate = DownloadLocks.GetOrAdd(fontName, _ => new SemaphoreSlim(1, 1));

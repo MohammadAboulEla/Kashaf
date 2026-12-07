@@ -30,6 +30,14 @@ public enum PopupTextAlignmentOption
     Justify
 }
 
+public enum PopupDismissMode
+{
+    AfterTimer,
+    MouseMovesAway,
+    TimerOrMouseAway,
+    ManualOnly
+}
+
 public enum TargetScopeMode
 {
     AllApps,
@@ -87,10 +95,14 @@ public sealed class AppSettings
     public string SelectionStyleId { get; set; } = "ocean-blue";
     public SelectionStyle? CustomSelectionStyle { get; set; }
     public List<SelectionStyle> SavedSelectionStyles { get; set; } = [];
+    public List<StylePreset> SavedStylePresets { get; set; } = [];
+    public string ActiveProfileId { get; set; } = ProfileRegistry.DefaultProfileId;
+    public bool AutoSwitchProfiles { get; set; } = true;
+    public List<AppProfile> Profiles { get; set; } = [];
     public bool UseSmartColors { get; set; } = false;
     public bool PreserveHighlightColors { get; set; } = false;
     public int PopupMaxWidth { get; set; } = 420;
-    public string PopupFontFamily { get; set; } = "Segoe UI";
+    public string PopupFontFamily { get; set; } = "Rubik";
     public int PopupFontSize { get; set; } = 17;
     public double PopupLineHeight { get; set; } = 1.35;
     public PopupTextAlignmentOption PopupTextAlignment { get; set; } = PopupTextAlignmentOption.Smart;
@@ -99,6 +111,7 @@ public sealed class AppSettings
     public bool ShowWidgetShadow { get; set; } = true;
     public PopupPositionOption PopupPosition { get; set; } = PopupPositionOption.CenterOverSelection;
     public bool CoverSelectedArea { get; set; } = true;
+    public PopupDismissMode? DismissMode { get; set; }
     public bool AutoHideOnMouseMove { get; set; } = false;
     public int AutoHideMouseDistance { get; set; } = 180;
     public TargetScopeMode AppScopeMode { get; set; } = TargetScopeMode.AllApps;
@@ -110,4 +123,33 @@ public sealed class AppSettings
     public double? SettingsWindowWidth { get; set; }
     public double? SettingsWindowHeight { get; set; }
     public List<string> CollapsedSections { get; set; } = [];
+
+    public PopupDismissMode GetEffectiveDismissMode()
+    {
+        if (DismissMode is { } mode)
+            return mode;
+
+        if (AutoHideOnMouseMove)
+            return PopupDurationSeconds > 0
+                ? PopupDismissMode.TimerOrMouseAway
+                : PopupDismissMode.MouseMovesAway;
+
+        return PopupDurationSeconds > 0
+            ? PopupDismissMode.AfterTimer
+            : PopupDismissMode.ManualOnly;
+    }
+
+    public int GetEffectivePopupDurationSeconds()
+    {
+        return GetEffectiveDismissMode() switch
+        {
+            PopupDismissMode.AfterTimer or PopupDismissMode.TimerOrMouseAway => Math.Clamp(PopupDurationSeconds, 1, 30),
+            _ => 0
+        };
+    }
+
+    public bool GetEffectiveAutoHideOnMouseMove()
+    {
+        return GetEffectiveDismissMode() is PopupDismissMode.MouseMovesAway or PopupDismissMode.TimerOrMouseAway;
+    }
 }

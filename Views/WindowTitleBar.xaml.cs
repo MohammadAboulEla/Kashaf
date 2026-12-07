@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Kashaf.Views;
 
@@ -26,6 +28,21 @@ public partial class WindowTitleBar : System.Windows.Controls.UserControl
         _hostWindow.StateChanged += OnHostWindowStateChanged;
         UpdateButtonVisibility();
         UpdateMaximizeGlyph();
+
+        if (_hostWindow.SizeToContent != SizeToContent.Manual)
+        {
+            var host = _hostWindow;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (VisualTreeHelper.GetChild(host, 0) is FrameworkElement root &&
+                    root.ActualWidth > 0 && root.ActualHeight > 0)
+                {
+                    host.SizeToContent = SizeToContent.Manual;
+                    host.Width = root.ActualWidth;
+                    host.Height = root.ActualHeight;
+                }
+            });
+        }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
