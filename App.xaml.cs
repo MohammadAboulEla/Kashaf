@@ -427,6 +427,14 @@ public partial class App : WpfApp
 
     private void ApplySettingsToRuntime(AppSettings settings)
     {
+        Resources["AppUiFontFamily"] = GoogleFontService.ResolveFontFamily(settings.UiFontFamily);
+        if (GoogleFontService.IsGoogleFont(settings.UiFontFamily) &&
+            !GoogleFontService.IsSystemFontInstalled(settings.UiFontFamily) &&
+            !GoogleFontService.HasCachedFont(settings.UiFontFamily))
+        {
+            _ = EnsureUiFontAndReapplyAsync(settings.UiFontFamily);
+        }
+
         _translationService.Configure(settings);
 
         if (_hookService is not null)
@@ -459,6 +467,25 @@ public partial class App : WpfApp
             !GoogleFontService.HasCachedFont(settings.PopupFontFamily))
         {
             _ = EnsureGoogleFontAndReapplyAsync(settings);
+        }
+    }
+
+    private async Task EnsureUiFontAndReapplyAsync(string fontName)
+    {
+        try
+        {
+            if (await GoogleFontService.EnsureDownloadedAsync(fontName))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (string.Equals(_settings.UiFontFamily, fontName, StringComparison.OrdinalIgnoreCase))
+                        Resources["AppUiFontFamily"] = GoogleFontService.ResolveFontFamily(fontName);
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.LogError("App.EnsureUiFontAndReapplyAsync", ex);
         }
     }
 

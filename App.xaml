@@ -5,9 +5,16 @@
              ShutdownMode="OnExplicitShutdown"
              ThemeMode="System">
     <Application.Resources>
+        <FontFamily x:Key="AppUiFontFamily">Segoe UI</FontFamily>
         <Style x:Key="ModernWindowStyle"
                TargetType="Window"
                BasedOn="{StaticResource {x:Type Window}}">
+            <Setter Property="FontFamily" Value="{DynamicResource AppUiFontFamily}" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
             <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
             <Setter Property="WindowChrome.WindowChrome">
                 <Setter.Value>

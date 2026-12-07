@@ -64,9 +64,9 @@ public partial class SettingsWindow : Window
         public override string ToString() => DisplayName;
     }
 
-    private sealed record FontChoice(string Name, bool IsGoogleFont)
+    private sealed record FontChoice(string Name, bool IsGoogleFont, string? DisplayOverride = null)
     {
-        public override string ToString() => IsGoogleFont ? $"{Name} (Google Font)" : Name;
+        public override string ToString() => DisplayOverride ?? (IsGoogleFont ? $"{Name} (Google Font)" : Name);
     }
 
     private sealed record ProviderChoice(TranslationProviderOption Option, string DisplayName)
@@ -248,6 +248,13 @@ public partial class SettingsWindow : Window
             .ToList();
         FontFamilyCombo.ItemsSource = fontChoices;
 
+        var uiFontChoices = new List<FontChoice>
+        {
+            new(GoogleFontService.SystemDefaultFontName, false, GoogleFontService.SystemDefaultFontName)
+        };
+        uiFontChoices.AddRange(fontChoices);
+        UiFontCombo.ItemsSource = uiFontChoices;
+
         ApplySavedBounds(currentSettings);
         LoadFromSettings(currentSettings);
         _ = ApplyBrandFontAsync();
@@ -362,6 +369,11 @@ public partial class SettingsWindow : Window
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
             NotifyOnUpdateCheckBox.IsChecked = settings.NotifyOnUpdate;
+
+            var uiFontItems = (IReadOnlyList<FontChoice>)UiFontCombo.ItemsSource;
+            UiFontCombo.SelectedItem = uiFontItems.FirstOrDefault(
+                f => string.Equals(f.Name, settings.UiFontFamily, StringComparison.OrdinalIgnoreCase))
+                ?? uiFontItems[0];
             ShowInScreenCaptureCheckBox.IsChecked = settings.ShowInScreenCapture;
             AutoSwitchProfilesCheckBox.IsChecked = settings.AutoSwitchProfiles;
             UpdateAutoSwitchBadge();
@@ -1012,7 +1024,8 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (GoogleFontService.IsSystemFontInstalled(choice.Name) || GoogleFontService.HasCachedFont(choice.Name))
+        if (GoogleFontService.IsSystemFontInstalled(choice.Name) ||
+            GoogleFontService.HasCachedFont(choice.Name))
         {
             FontStatusText.Visibility = Visibility.Collapsed;
             return;
@@ -1173,6 +1186,7 @@ public partial class SettingsWindow : Window
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
             NotifyOnUpdate = NotifyOnUpdateCheckBox.IsChecked == true,
+            UiFontFamily = (UiFontCombo.SelectedItem as FontChoice)?.Name ?? GoogleFontService.SystemDefaultFontName,
             ShowInScreenCapture = ShowInScreenCaptureCheckBox.IsChecked == true,
             AppScopeMode = (AppScopeModeCombo.SelectedItem as AppScopeChoice)?.Mode ?? TargetScopeMode.AllApps,
             ScopedApps = ScopedAppsListBox.Items.Cast<string>().ToList(),
@@ -1190,6 +1204,28 @@ public partial class SettingsWindow : Window
         currentProfile?.ApplyToSettings(settings);
         CaptureBoundsInto(settings);
         return settings;
+    }
+
+    private async void OnUiFontChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading || UiFontCombo.SelectedItem is not FontChoice choice)
+            return;
+
+        System.Windows.Application.Current.Resources["AppUiFontFamily"] = GoogleFontService.ResolveFontFamily(choice.Name);
+
+        if (choice.IsGoogleFont &&
+            !GoogleFontService.IsSystemFontInstalled(choice.Name) &&
+            !GoogleFontService.HasCachedFont(choice.Name))
+        {
+            if (await GoogleFontService.EnsureDownloadedAsync(choice.Name))
+            {
+                if (UiFontCombo.SelectedItem is FontChoice current &&
+                    string.Equals(current.Name, choice.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    System.Windows.Application.Current.Resources["AppUiFontFamily"] = GoogleFontService.ResolveFontFamily(choice.Name);
+                }
+            }
+        }
     }
 
     private void OnAppScopeModeChanged(object sender, SelectionChangedEventArgs e)

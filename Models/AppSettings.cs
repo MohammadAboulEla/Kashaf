@@ -89,6 +89,7 @@ public sealed class AppSettings
     public bool StartMinimizedToTray { get; set; } = false;
     public bool AutoCheckUpdates { get; set; } = true;
     public bool NotifyOnUpdate { get; set; } = true;
+    public string UiFontFamily { get; set; } = Kashaf.Services.GoogleFontService.SystemDefaultFontName;
     public string WidgetStyleId { get; set; } = "midnight";
     public WidgetTheme? CustomTheme { get; set; }
     public List<WidgetTheme> SavedWidgetThemes { get; set; } = [];

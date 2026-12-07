@@ -595,7 +595,8 @@
                                   Tag="StartupBehavior"
                                   Expanded="OnSectionExpanderChanged"
                                   Collapsed="OnSectionExpanderChanged">
-                            <Grid>
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -623,7 +624,18 @@
                                               Grid.Column="1"
                                               Content="Windows notification for updates"
                                               ToolTip="Show a Windows notification when a new release is available. The in-app update badge is always shown." />
-                            </Grid>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="95" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="UI Font" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="UiFontCombo"
+                                              Grid.Column="1"
+                                              SelectionChanged="OnUiFontChanged" />
+                                </Grid>
+                            </StackPanel>
                         </Expander>
 
                         <!-- Card 6: Backup & Restore -->

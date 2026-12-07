@@ -10,6 +10,8 @@ namespace Kashaf.Services;
 
 public static partial class GoogleFontService
 {
+    public const string SystemDefaultFontName = "System Default";
+
     public static IReadOnlyList<string> CuratedFonts { get; } =
     [
         "Cairo",
@@ -78,7 +80,10 @@ public static partial class GoogleFontService
 
     public static WpfFontFamily ResolveFontFamily(string? fontName)
     {
-        var name = string.IsNullOrWhiteSpace(fontName) ? "Rubik" : fontName.Trim();
+        var name = string.IsNullOrWhiteSpace(fontName) ? SystemDefaultFontName : fontName.Trim();
+
+        if (string.Equals(name, SystemDefaultFontName, StringComparison.OrdinalIgnoreCase))
+            return System.Windows.SystemFonts.MessageFontFamily;
 
         if (LoadedCache.TryGetValue(name, out var cached))
             return cached;
