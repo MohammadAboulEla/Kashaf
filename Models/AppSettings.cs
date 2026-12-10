@@ -62,6 +62,14 @@ public enum FallbackProviderOption
     LocalLlm
 }
 
+public enum TtsProviderOption
+{
+    EdgeNeural,
+    GoogleTts,
+    WindowsBuiltIn,
+    CustomOpenAi
+}
+
 public sealed class AppSettings
 {
     public bool IsEnabled { get; set; } = true;
@@ -82,9 +90,19 @@ public sealed class AppSettings
     public int LlamaCtxSize { get; set; } = 4096;
     public string LlamaExtraArgs { get; set; } = string.Empty;
     public bool LlamaAutoStart { get; set; } = false;
+    public TtsProviderOption TtsProvider { get; set; } = TtsProviderOption.EdgeNeural;
+    public string TtsOriginalVoice { get; set; } = string.Empty;
+    public string TtsTranslatedVoice { get; set; } = string.Empty;
+    public double TtsSpeed { get; set; } = 1.0;
+    public int TtsVolume { get; set; } = 100;
+    public string CustomTtsBaseUrl { get; set; } = "http://127.0.0.1:8880/v1";
+    public string CustomTtsApiKey { get; set; } = string.Empty;
+    public string CustomTtsModel { get; set; } = "kokoro";
+    public string CustomTtsVoice { get; set; } = "af_heart";
     public int MinDragDistance { get; set; } = 15;
     public int PopupDurationSeconds { get; set; } = 6;
     public bool AutoCopyTranslation { get; set; } = false;
+    public bool ClickPopupToSpeak { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
     public bool StartMinimizedToTray { get; set; } = false;
     public bool AutoCheckUpdates { get; set; } = true;

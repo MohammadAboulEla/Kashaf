@@ -28,6 +28,8 @@ public partial class TranslationWidgetCard : WpfUserControl
     };
     private readonly Storyboard? _loadingStoryboard;
     private bool _showActionButtons = true;
+    private bool _canSpeak;
+    private bool _clickToSpeak = true;
     private Thickness _configuredPadding = new(14, 10, 14, 10);
     private PopupTextAlignmentOption _textAlignment = PopupTextAlignmentOption.Auto;
     private bool _lastIsRtl;
@@ -35,6 +37,8 @@ public partial class TranslationWidgetCard : WpfUserControl
 
     public event Action? RefreshClicked;
     public event Action? CloseClicked;
+    public event Action? ListenOriginalRequested;
+    public event Action? ListenTranslatedRequested;
 
     public TranslationWidgetCard()
     {
@@ -101,6 +105,7 @@ public partial class TranslationWidgetCard : WpfUserControl
 
         _showActionButtons = theme.ShowActionButtons;
         _textAlignment = textAlignment;
+        ListenButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         SourceTextBlock.Margin = _showActionButtons ? new Thickness(0, 0, 10, 0) : new Thickness(0);
@@ -113,6 +118,8 @@ public partial class TranslationWidgetCard : WpfUserControl
 
         var buttonFg = ParseBrush(theme.ButtonForeground, WpfBrushes.White);
         var buttonBg = ParseBrush(theme.ButtonBackground, WpfBrushes.Transparent);
+        ListenButton.Foreground = buttonFg;
+        ListenButton.Background = buttonBg;
         RefreshButton.Foreground = buttonFg;
         RefreshButton.Background = buttonBg;
         CloseButton.Foreground = buttonFg;
@@ -156,13 +163,31 @@ public partial class TranslationWidgetCard : WpfUserControl
         ContentGrid.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
+    public void SetClickToSpeak(bool enabled)
+    {
+        _clickToSpeak = enabled;
+        CardBorder.Cursor = enabled ? System.Windows.Input.Cursors.Hand : null;
+    }
+
+    public void SetSpeakingState(bool isSpeaking)
+    {
+        ListenGlyph.Text = isSpeaking ? "\uE74F" : "\uE767";
+        ListenButton.ToolTip = isSpeaking ? "Stop speaking" : "Listen (Original)";
+    }
+
     public void SetLoading(string sourceText, bool showClose = true)
     {
+        _canSpeak = false;
         SourceTextBlock.Text = sourceText;
         TranslatedTextBlock.Inlines.Clear();
         TranslatedTextBlock.Text = string.Empty;
         TranslatedTextBlock.Visibility = Visibility.Collapsed;
         LoadingDotsPanel.Visibility = Visibility.Visible;
+
+        ListenButton.IsEnabled = false;
+        ListenButton.Opacity = 0.45;
+        ListenButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+        SetSpeakingState(false);
 
         RefreshButton.IsEnabled = false;
         RefreshButton.Opacity = 0.45;
@@ -220,10 +245,40 @@ public partial class TranslationWidgetCard : WpfUserControl
 
         ApplyTextAlignment(isRtl);
 
+        _canSpeak = canRefresh;
+        ListenButton.IsEnabled = canRefresh;
+        ListenButton.Opacity = canRefresh ? 1.0 : 0.45;
+        ListenButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
+
         RefreshButton.IsEnabled = canRefresh;
         RefreshButton.Opacity = canRefresh ? 1.0 : 0.45;
         RefreshButton.Visibility = _showActionButtons ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Visibility = (_showActionButtons && showClose) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnListenMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (ListenButton.IsEnabled)
+            ListenOriginalRequested?.Invoke();
+    }
+
+    private void OnCardLeftMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_clickToSpeak && _canSpeak)
+        {
+            e.Handled = true;
+            ListenOriginalRequested?.Invoke();
+        }
+    }
+
+    private void OnCardRightMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_clickToSpeak && _canSpeak)
+        {
+            e.Handled = true;
+            ListenTranslatedRequested?.Invoke();
+        }
     }
 
     private void OnRefreshMouseDown(object sender, MouseButtonEventArgs e)

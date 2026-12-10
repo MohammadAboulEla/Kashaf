@@ -30,6 +30,7 @@ public partial class App : WpfApp
     private readonly OcrService _ocrService = new();
     private readonly TranslationService _translationService = new();
     private readonly LlamaServerService _llamaServerService = new();
+    private readonly TtsService _ttsService = new();
 
     private AppSettings _settings = new();
     private AppSettings _runtimeSettings = new();
@@ -51,6 +52,7 @@ public partial class App : WpfApp
     private Drawing.Point _lastEndPoint;
     private bool _hasLastCapture;
     private string _lastOcrText = string.Empty;
+    private string _lastTranslatedText = string.Empty;
     private bool? _lastOcrIsCentered;
     private string? _lastTaggedOcrText;
     private IReadOnlyList<string>? _lastHighlightPalette;
@@ -88,6 +90,11 @@ public partial class App : WpfApp
         };
         _popupWindow = new TranslationPopupWindow();
         _popupWindow.RefreshRequested += OnRefreshRequested;
+        _popupWindow.ListenOriginalRequested += OnListenOriginalRequested;
+        _popupWindow.ListenTranslatedRequested += OnListenTranslatedRequested;
+        _popupWindow.Dismissed += () => _ttsService.Stop();
+        _ttsService.SpeakingStateChanged += isSpeaking =>
+            Dispatcher.BeginInvoke(() => _popupWindow?.SetSpeakingState(isSpeaking));
 
         InitializeTrayIcon();
 
@@ -260,7 +267,8 @@ public partial class App : WpfApp
                     _settingsService.Save(_settings);
                 },
                 () => _availableUpdate,
-                _llamaServerService);
+                _llamaServerService,
+                _ttsService);
             if (_wpfAppIcon is not null)
                 _settingsWindow.Icon = _wpfAppIcon;
         }
@@ -368,6 +376,15 @@ public partial class App : WpfApp
             LlamaCtxSize = _settings.LlamaCtxSize,
             LlamaExtraArgs = _settings.LlamaExtraArgs,
             LlamaAutoStart = _settings.LlamaAutoStart,
+            TtsProvider = _settings.TtsProvider,
+            TtsOriginalVoice = _settings.TtsOriginalVoice,
+            TtsTranslatedVoice = _settings.TtsTranslatedVoice,
+            TtsSpeed = _settings.TtsSpeed,
+            TtsVolume = _settings.TtsVolume,
+            CustomTtsBaseUrl = _settings.CustomTtsBaseUrl,
+            CustomTtsApiKey = _settings.CustomTtsApiKey,
+            CustomTtsModel = _settings.CustomTtsModel,
+            CustomTtsVoice = _settings.CustomTtsVoice,
             StartWithWindows = _settings.StartWithWindows,
             StartMinimizedToTray = _settings.StartMinimizedToTray,
             AutoCheckUpdates = _settings.AutoCheckUpdates,
@@ -436,6 +453,7 @@ public partial class App : WpfApp
         }
 
         _translationService.Configure(settings);
+        _ttsService.Configure(settings);
 
         if (_hookService is not null)
         {
@@ -459,6 +477,7 @@ public partial class App : WpfApp
         _popupWindow?.SetExcludeFromCapture(excludeFromCapture);
         _overlayWindow?.ApplyStyle(selectionStyle);
         _popupWindow?.SetCoverSelectedArea(settings.CoverSelectedArea);
+        _popupWindow?.SetClickToSpeak(settings.ClickPopupToSpeak);
         _popupWindow?.ConfigureAutoHideOnMouseMove(settings.GetEffectiveAutoHideOnMouseMove(), settings.AutoHideMouseDistance);
         _popupWindow?.ApplyAppearance(WidgetAppearanceOptions.FromSettings(settings, theme));
 
@@ -563,6 +582,7 @@ public partial class App : WpfApp
 
     private void OnCaptureStarted(Drawing.Point startPoint)
     {
+        _ttsService.Stop();
         _overlayWindow?.BeginTracking(startPoint, _runtimeSettings.MinDragDistance);
     }
 
@@ -599,6 +619,7 @@ public partial class App : WpfApp
     {
         try
         {
+            _ttsService.Stop();
             if (!string.IsNullOrWhiteSpace(_lastOcrText))
             {
                 _captureCts?.Cancel();
@@ -629,6 +650,7 @@ public partial class App : WpfApp
 
         try
         {
+            _ttsService.Stop();
             _popupWindow?.Hide();
 
             // Wait for DWM only when either window is not excluded from capture.
@@ -758,6 +780,7 @@ public partial class App : WpfApp
                 segments = parsed.Segments;
             }
 
+            _lastTranslatedText = displayText;
             _popupWindow?.ShowResult(ocrText, displayText, _runtimeSettings.TargetLanguage, durationSec, _lastOcrIsCentered, segments);
 
             if (_runtimeSettings.AutoCopyTranslation)
@@ -778,6 +801,30 @@ public partial class App : WpfApp
                 AppLogger.LogError("App.TranslateAndShowAsync.ShowError", uiEx);
             }
         }
+    }
+
+    private void OnListenOriginalRequested()
+    {
+        if (_ttsService.IsSpeaking)
+        {
+            _ttsService.Stop();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_lastOcrText))
+            _ = _ttsService.SpeakAsync(_lastOcrText, _runtimeSettings.OcrLanguage, isTranslated: false);
+    }
+
+    private void OnListenTranslatedRequested()
+    {
+        if (_ttsService.IsSpeaking)
+        {
+            _ttsService.Stop();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_lastTranslatedText))
+            _ = _ttsService.SpeakAsync(_lastTranslatedText, _runtimeSettings.TargetLanguage, isTranslated: true);
     }
 
     private static async Task TryCopyToClipboardAsync(string text, CancellationToken ct)
@@ -917,6 +964,7 @@ public partial class App : WpfApp
         _appIcon?.Dispose();
         _translationService.Dispose();
         _llamaServerService.Dispose();
+        _ttsService.Dispose();
         _settingsWindow?.ForceClose();
         _overlayWindow?.Close();
         _popupWindow?.Close();

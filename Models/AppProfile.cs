@@ -43,6 +43,7 @@ public sealed class AppProfile
     public int PopupDurationSeconds { get; set; } = 6;
     public int AutoHideMouseDistance { get; set; } = 180;
     public bool AutoCopyTranslation { get; set; } = false;
+    public bool ClickPopupToSpeak { get; set; } = true;
 
     public void CopyFromSettings(AppSettings s)
     {
@@ -79,6 +80,7 @@ public sealed class AppProfile
         PopupDurationSeconds = s.PopupDurationSeconds;
         AutoHideMouseDistance = s.AutoHideMouseDistance;
         AutoCopyTranslation = s.AutoCopyTranslation;
+        ClickPopupToSpeak = s.ClickPopupToSpeak;
     }
 
     public void ApplyToSettings(AppSettings s)
@@ -118,6 +120,7 @@ public sealed class AppProfile
         s.AutoHideOnMouseMove = DismissMode is PopupDismissMode.MouseMovesAway or PopupDismissMode.TimerOrMouseAway;
         s.AutoHideMouseDistance = AutoHideMouseDistance;
         s.AutoCopyTranslation = AutoCopyTranslation;
+        s.ClickPopupToSpeak = ClickPopupToSpeak;
     }
 
     public AppProfile Clone(string newId, string newName)
@@ -156,7 +159,8 @@ public sealed class AppProfile
             DismissMode = DismissMode,
             PopupDurationSeconds = PopupDurationSeconds,
             AutoHideMouseDistance = AutoHideMouseDistance,
-            AutoCopyTranslation = AutoCopyTranslation
+            AutoCopyTranslation = AutoCopyTranslation,
+            ClickPopupToSpeak = ClickPopupToSpeak
         };
     }
 }

@@ -79,6 +79,9 @@ public partial class TranslationPopupWindow : Window
     public bool IsExcludedFromCapture { get; private set; }
 
     public event Action? RefreshRequested;
+    public event Action? ListenOriginalRequested;
+    public event Action? ListenTranslatedRequested;
+    public event Action? Dismissed;
 
     public TranslationPopupWindow()
     {
@@ -91,20 +94,12 @@ public partial class TranslationPopupWindow : Window
         _mouseAwayTimer.Tick += OnMouseAwayTick;
 
         _autoHideTimer = new DispatcherTimer();
-        _autoHideTimer.Tick += (_, _) =>
-        {
-            _autoHideTimer.Stop();
-            _mouseAwayTimer.Stop();
-            Hide();
-        };
+        _autoHideTimer.Tick += (_, _) => Dismiss();
 
         WidgetCard.RefreshClicked += () => RefreshRequested?.Invoke();
-        WidgetCard.CloseClicked += () =>
-        {
-            _autoHideTimer.Stop();
-            _mouseAwayTimer.Stop();
-            Hide();
-        };
+        WidgetCard.CloseClicked += Dismiss;
+        WidgetCard.ListenOriginalRequested += () => ListenOriginalRequested?.Invoke();
+        WidgetCard.ListenTranslatedRequested += () => ListenTranslatedRequested?.Invoke();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -145,7 +140,12 @@ public partial class TranslationPopupWindow : Window
         WidgetCard.StopLoadingAnimation();
         if (IsVisible)
             Hide();
+        Dismissed?.Invoke();
     }
+
+    public void SetClickToSpeak(bool enabled) => WidgetCard.SetClickToSpeak(enabled);
+
+    public void SetSpeakingState(bool isSpeaking) => WidgetCard.SetSpeakingState(isSpeaking);
 
     public void ConfigureAutoHideOnMouseMove(bool enabled, int distancePx)
     {

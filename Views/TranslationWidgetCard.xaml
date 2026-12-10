@@ -69,7 +69,9 @@
             CornerRadius="10"
             Background="#F2202225"
             BorderBrush="#33FFFFFF"
-            BorderThickness="1">
+            BorderThickness="1"
+            MouseLeftButtonDown="OnCardLeftMouseDown"
+            MouseRightButtonDown="OnCardRightMouseDown">
         <Grid x:Name="ContentGrid">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -94,6 +96,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <TextBlock x:Name="SourceTextBlock"
@@ -104,8 +107,30 @@
                                VerticalAlignment="Center"
                                Margin="0,0,10,0" />
 
-                    <Button x:Name="RefreshButton"
+                    <Button x:Name="ListenButton"
                             Grid.Column="1"
+                            Style="{StaticResource CardIconButtonStyle}"
+                            Width="24"
+                            Height="22"
+                            Margin="0,0,4,0"
+                            Padding="0"
+                            Foreground="#FFE4E6EB"
+                            Background="#22FFFFFF"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Focusable="False"
+                            ToolTip="Listen (Original)"
+                            PreviewMouseLeftButtonDown="OnListenMouseDown">
+                        <TextBlock x:Name="ListenGlyph"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="12"
+                                   Text="&#xE767;"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Button>
+
+                    <Button x:Name="RefreshButton"
+                            Grid.Column="2"
                             Style="{StaticResource CardIconButtonStyle}"
                             Width="24"
                             Height="22"
@@ -122,7 +147,7 @@
                             PreviewMouseLeftButtonDown="OnRefreshMouseDown" />
 
                     <Button x:Name="CloseButton"
-                            Grid.Column="2"
+                            Grid.Column="3"
                             Style="{StaticResource CardIconButtonStyle}"
                             Width="24"
                             Height="22"

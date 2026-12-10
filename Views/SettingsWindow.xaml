@@ -518,6 +518,118 @@
                             </StackPanel>
                         </Expander>
 
+                        <!-- Card: Text-to-Speech (TTS) -->
+                        <Expander x:Name="TtsSettingsExpander"
+                                  Style="{StaticResource SectionExpanderStyle}"
+                                  Header="Text-to-Speech (TTS)"
+                                  Tag="TtsSettings"
+                                  Expanded="OnSectionExpanderChanged"
+                                  Collapsed="OnSectionExpanderChanged">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="115" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="TTS Provider" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="TtsProviderCombo"
+                                              Grid.Column="1"
+                                              SelectionChanged="OnTtsProviderChanged" />
+                                </Grid>
+
+                                <StackPanel x:Name="TtsVoicesPanel" Margin="0,0,0,8">
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Original Voice" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="TtsOriginalVoiceCombo" Grid.Column="1" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="115" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Translated Voice" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="TtsTranslatedVoiceCombo" Grid.Column="1" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="115" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="48" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Speed" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
+                                    <Slider x:Name="TtsSpeedSlider"
+                                            Grid.Column="1"
+                                            Minimum="0.5"
+                                            Maximum="2.0"
+                                            TickFrequency="0.1"
+                                            IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center"
+                                            ValueChanged="OnTtsSliderChanged" />
+                                    <TextBlock x:Name="TtsSpeedValueText"
+                                               Grid.Column="2"
+                                               FontSize="11.5"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="115" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="48" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Volume" FontSize="11.5" Opacity="0.82" VerticalAlignment="Center" />
+                                    <Slider x:Name="TtsVolumeSlider"
+                                            Grid.Column="1"
+                                            Minimum="0"
+                                            Maximum="100"
+                                            TickFrequency="5"
+                                            IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center"
+                                            ValueChanged="OnTtsSliderChanged" />
+                                    <TextBlock x:Name="TtsVolumeValueText"
+                                               Grid.Column="2"
+                                               FontSize="11.5"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <StackPanel x:Name="CustomTtsPanel" Margin="0,2,0,8" Visibility="Collapsed">
+                                    <TextBlock Text="Custom OpenAI-Compatible Endpoint (/v1/audio/speech)" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="CustomTtsUrlBox" Margin="0,0,0,6" VerticalContentAlignment="Center" />
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Model" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="CustomTtsModelBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Voice" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox x:Name="CustomTtsVoiceBox" VerticalContentAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="API Key (optional for local servers)" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox x:Name="CustomTtsApiKeyBox" VerticalContentAlignment="Center" />
+                                </StackPanel>
+
+                                <Button x:Name="TestTtsButton"
+                                        Content="Test Voice"
+                                        HorizontalAlignment="Left"
+                                        Padding="14,5"
+                                        Click="OnTestTtsClick" />
+                            </StackPanel>
+                        </Expander>
+
                         <!-- Card 3: Application Scope -->
                         <Expander x:Name="AppScopeExpander"
                                   Style="{StaticResource SectionExpanderStyle}"
@@ -1197,6 +1309,11 @@
                                                    HorizontalAlignment="Right"
                                                    VerticalAlignment="Center" />
                                     </Grid>
+
+                                    <CheckBox x:Name="ClickPopupToSpeakCheckBox"
+                                              Margin="0,10,0,0"
+                                              Content="Click popup to speak (Left: original, Right: translation)"
+                                              ToolTip="Left-click the translation popup to read the original text aloud, or right-click to read the translation using Windows TTS." />
                                 </StackPanel>
                             </Expander>
 

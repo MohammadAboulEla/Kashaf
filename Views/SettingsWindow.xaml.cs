@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Kashaf.Models;
 using Kashaf.Services;
+using Kashaf.Services.Tts;
 using Forms = System.Windows.Forms;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
@@ -78,6 +79,19 @@ public partial class SettingsWindow : Window
     {
         public override string ToString() => DisplayName;
     }
+
+    private sealed record TtsProviderChoice(TtsProviderOption Option, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
+    private static readonly TtsProviderChoice[] TtsProviderChoices =
+    [
+        new(TtsProviderOption.EdgeNeural, "Microsoft Edge Neural (Free)"),
+        new(TtsProviderOption.GoogleTts, "Google Translate TTS (Free)"),
+        new(TtsProviderOption.WindowsBuiltIn, "Windows Built-in (Offline)"),
+        new(TtsProviderOption.CustomOpenAi, "Custom / Local (OpenAI TTS)")
+    ];
 
     private static readonly ProviderChoice[] ProviderChoices =
     [
@@ -186,6 +200,7 @@ public partial class SettingsWindow : Window
     private readonly Action<SettingsWindow>? _onHidden;
     private readonly Func<UpdateInfo?>? _getAvailableUpdate;
     private readonly LlamaServerService? _llamaServerService;
+    private readonly TtsService? _ttsService;
 
     public SettingsWindow(
         AppSettings currentSettings,
@@ -196,7 +211,8 @@ public partial class SettingsWindow : Window
         Action onQuit,
         Action<SettingsWindow>? onHidden = null,
         Func<UpdateInfo?>? getAvailableUpdate = null,
-        LlamaServerService? llamaServerService = null)
+        LlamaServerService? llamaServerService = null,
+        TtsService? ttsService = null)
     {
         InitializeComponent();
 
@@ -207,6 +223,7 @@ public partial class SettingsWindow : Window
         _onHidden = onHidden;
         _getAvailableUpdate = getAvailableUpdate;
         _llamaServerService = llamaServerService;
+        _ttsService = ttsService;
         if (_llamaServerService is not null)
         {
             _llamaServerService.StateChanged += OnLlamaServerStateChanged;
@@ -222,6 +239,7 @@ public partial class SettingsWindow : Window
         TargetLanguageCombo.ItemsSource = TargetLanguages;
         TranslationProviderCombo.ItemsSource = ProviderChoices;
         FallbackProviderCombo.ItemsSource = FallbackChoices;
+        TtsProviderCombo.ItemsSource = TtsProviderChoices;
         PopupPositionCombo.ItemsSource = PositionChoices;
         TextAlignCombo.ItemsSource = TextAlignChoices;
         DismissModeCombo.ItemsSource = DismissModeChoices;
@@ -366,6 +384,17 @@ public partial class SettingsWindow : Window
             LlamaExtraArgsBox.Text = settings.LlamaExtraArgs;
             LlamaAutoStartCheckBox.IsChecked = settings.LlamaAutoStart;
 
+            TtsProviderCombo.SelectedItem = TtsProviderChoices.FirstOrDefault(x => x.Option == settings.TtsProvider)
+                ?? TtsProviderChoices[0];
+            TtsSpeedSlider.Value = Math.Clamp(settings.TtsSpeed, 0.5, 2.0);
+            TtsVolumeSlider.Value = Math.Clamp(settings.TtsVolume, 0, 100);
+            CustomTtsUrlBox.Text = settings.CustomTtsBaseUrl;
+            CustomTtsApiKeyBox.Text = settings.CustomTtsApiKey;
+            CustomTtsModelBox.Text = settings.CustomTtsModel;
+            CustomTtsVoiceBox.Text = settings.CustomTtsVoice;
+            RebuildTtsVoiceCombos(settings.TtsOriginalVoice, settings.TtsTranslatedVoice);
+            UpdateTtsPanelsVisibility();
+
             StartWithWindowsCheckBox.IsChecked = settings.StartWithWindows;
             StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
             NotifyOnUpdateCheckBox.IsChecked = settings.NotifyOnUpdate;
@@ -440,6 +469,7 @@ public partial class SettingsWindow : Window
         MinDragSlider.Value = Math.Clamp(profile.MinDragDistance, 8, 60);
         RequireVisibleCursorCheckBox.IsChecked = profile.RequireVisibleCursor;
         AutoCopyCheckBox.IsChecked = profile.AutoCopyTranslation;
+        ClickPopupToSpeakCheckBox.IsChecked = profile.ClickPopupToSpeak;
 
         DismissModeCombo.SelectedItem = DismissModeChoices.FirstOrDefault(x => x.Mode == profile.DismissMode)
             ?? DismissModeChoices[0];
@@ -507,6 +537,7 @@ public partial class SettingsWindow : Window
         profile.MinDragDistance = (int)MinDragSlider.Value;
         profile.RequireVisibleCursor = RequireVisibleCursorCheckBox.IsChecked != false;
         profile.AutoCopyTranslation = AutoCopyCheckBox.IsChecked == true;
+        profile.ClickPopupToSpeak = ClickPopupToSpeakCheckBox.IsChecked != false;
 
         profile.OcrLanguage = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US";
         profile.TargetLanguage = (TargetLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "ar";
@@ -1116,6 +1147,12 @@ public partial class SettingsWindow : Window
         if (SelectionBorderOpacityValueText is not null)
             SelectionBorderOpacityValueText.Text = $"{(int)SelectionBorderOpacitySlider.Value}%";
 
+        if (TtsSpeedValueText is not null)
+            TtsSpeedValueText.Text = $"{TtsSpeedSlider.Value:0.0}x";
+
+        if (TtsVolumeValueText is not null)
+            TtsVolumeValueText.Text = $"{(int)TtsVolumeSlider.Value}%";
+
         if (SelectionBorderWidthValueText is not null)
             SelectionBorderWidthValueText.Text = $"{SelectionBorderWidthSlider.Value:0.#} px";
 
@@ -1183,6 +1220,15 @@ public partial class SettingsWindow : Window
                 : 4096,
             LlamaExtraArgs = LlamaExtraArgsBox.Text?.Trim() ?? string.Empty,
             LlamaAutoStart = LlamaAutoStartCheckBox.IsChecked == true,
+            TtsProvider = (TtsProviderCombo.SelectedItem as TtsProviderChoice)?.Option ?? TtsProviderOption.EdgeNeural,
+            TtsOriginalVoice = (TtsOriginalVoiceCombo.SelectedItem as TtsVoiceChoice)?.VoiceId ?? string.Empty,
+            TtsTranslatedVoice = (TtsTranslatedVoiceCombo.SelectedItem as TtsVoiceChoice)?.VoiceId ?? string.Empty,
+            TtsSpeed = Math.Round(TtsSpeedSlider.Value, 2),
+            TtsVolume = (int)TtsVolumeSlider.Value,
+            CustomTtsBaseUrl = string.IsNullOrWhiteSpace(CustomTtsUrlBox.Text) ? "http://127.0.0.1:8880/v1" : CustomTtsUrlBox.Text.Trim(),
+            CustomTtsApiKey = CustomTtsApiKeyBox.Text?.Trim() ?? string.Empty,
+            CustomTtsModel = string.IsNullOrWhiteSpace(CustomTtsModelBox.Text) ? "kokoro" : CustomTtsModelBox.Text.Trim(),
+            CustomTtsVoice = string.IsNullOrWhiteSpace(CustomTtsVoiceBox.Text) ? "af_heart" : CustomTtsVoiceBox.Text.Trim(),
             StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
             StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true,
             NotifyOnUpdate = NotifyOnUpdateCheckBox.IsChecked == true,
@@ -1225,6 +1271,80 @@ public partial class SettingsWindow : Window
                     System.Windows.Application.Current.Resources["AppUiFontFamily"] = GoogleFontService.ResolveFontFamily(choice.Name);
                 }
             }
+        }
+    }
+
+    private void OnTtsProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading)
+            return;
+
+        RebuildTtsVoiceCombos(string.Empty, string.Empty);
+        UpdateTtsPanelsVisibility();
+    }
+
+    private void OnTtsSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSliderLabels();
+
+    private void RebuildTtsVoiceCombos(string? originalVoiceId, string? translatedVoiceId)
+    {
+        if (TtsOriginalVoiceCombo is null || TtsTranslatedVoiceCombo is null)
+            return;
+
+        var provider = (TtsProviderCombo.SelectedItem as TtsProviderChoice)?.Option ?? TtsProviderOption.EdgeNeural;
+        var choices = new List<TtsVoiceChoice> { new(string.Empty, "Auto (Match Language)") };
+
+        if (provider == TtsProviderOption.EdgeNeural)
+            choices.AddRange(EdgeNeuralTtsProvider.CuratedVoices);
+        else if (provider == TtsProviderOption.WindowsBuiltIn)
+            choices.AddRange(WindowsTtsProvider.GetInstalledVoices());
+
+        TtsOriginalVoiceCombo.ItemsSource = choices;
+        TtsTranslatedVoiceCombo.ItemsSource = choices;
+
+        TtsOriginalVoiceCombo.SelectedItem = choices.FirstOrDefault(
+            c => string.Equals(c.VoiceId, originalVoiceId, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
+        TtsTranslatedVoiceCombo.SelectedItem = choices.FirstOrDefault(
+            c => string.Equals(c.VoiceId, translatedVoiceId, StringComparison.OrdinalIgnoreCase)) ?? choices[0];
+    }
+
+    private void UpdateTtsPanelsVisibility()
+    {
+        if (TtsVoicesPanel is null || CustomTtsPanel is null)
+            return;
+
+        var provider = (TtsProviderCombo.SelectedItem as TtsProviderChoice)?.Option ?? TtsProviderOption.EdgeNeural;
+        TtsVoicesPanel.Visibility = provider is TtsProviderOption.EdgeNeural or TtsProviderOption.WindowsBuiltIn
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CustomTtsPanel.Visibility = provider == TtsProviderOption.CustomOpenAi
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void OnTestTtsClick(object sender, RoutedEventArgs e)
+    {
+        if (_ttsService is null)
+            return;
+
+        if (_ttsService.IsSpeaking)
+        {
+            _ttsService.Stop();
+            TestTtsButton.Content = "Test Voice";
+            return;
+        }
+
+        var lang = (OcrLanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "en-US";
+        var testSettings = BuildSettingsFromUi();
+        TestTtsButton.Content = "Playing...";
+        TestTtsButton.IsEnabled = false;
+        try
+        {
+            await _ttsService.SpeakAsync("Hello! This is a voice test.", lang, isTranslated: false, overrideSettings: testSettings);
+        }
+        finally
+        {
+            TestTtsButton.Content = "Test Voice";
+            TestTtsButton.IsEnabled = true;
         }
     }
 
@@ -1951,6 +2071,7 @@ public partial class SettingsWindow : Window
     [
         CaptureShortcutExpander,
         LanguagesTranslatorExpander,
+        TtsSettingsExpander,
         PopupDismissalExpander,
         AppScopeExpander,
         StartupBehaviorExpander,
